@@ -37,25 +37,38 @@ export function ReportedDataCard({ state }: { state: DeviceState }) {
         The status includes changes VeSync accepted but does not report yet. The VeSync status
         response below shows what VeSync itself reports.
       </p>
-      {groups(state, now).map((group) => (
-        <div key={group.title} className="flex flex-col gap-1">
-          <h3 className="text-sm font-semibold text-base-content/70">{group.title}</h3>
-          <dl className="flex flex-col divide-y divide-base-300">
+      {/* Below md, each row stacks its cells, as three columns do not fit a phone. daisyUI
+          draws row dividers on the cells, so stacked cells other than the last drop theirs. */}
+      <table className="table">
+        <thead className="max-md:hidden">
+          <tr>
+            <th>Field</th>
+            <th>Value</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        {groups(state, now).map((group) => (
+          <tbody key={group.title}>
+            <tr>
+              <th colSpan={3} className="bg-base-200 text-base-content/70">
+                {group.title}
+              </th>
+            </tr>
             {group.rows.map((row) => (
-              <div key={row.field} className="grid gap-x-4 py-2 sm:grid-cols-[1fr_auto]">
-                <dt className="font-medium">
-                  {row.label}{" "}
-                  <code className="text-xs font-normal text-base-content/50">{row.field}</code>
-                </dt>
-                <dd className="break-words tabular-nums sm:row-span-2 sm:max-w-64 sm:text-right">
+              <tr key={row.field} className="align-top max-md:flex max-md:flex-col max-md:py-2">
+                <td className="max-md:border-b-0 max-md:py-0.5 md:whitespace-nowrap">
+                  <span className="font-medium">{row.label}</span>
+                  <code className="block text-xs text-base-content/50">{row.field}</code>
+                </td>
+                <td className="break-words tabular-nums max-md:border-b-0 max-md:py-0.5">
                   {row.value}
-                </dd>
-                <dd className="text-sm text-base-content/60">{row.description}</dd>
-              </div>
+                </td>
+                <td className="text-base-content/60 max-md:py-0.5">{row.description}</td>
+              </tr>
             ))}
-          </dl>
-        </div>
-      ))}
+          </tbody>
+        ))}
+      </table>
     </Section>
   );
 }
