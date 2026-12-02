@@ -6,7 +6,7 @@ import {
   setPower,
   useDeviceCommand,
 } from "@/features/purifier/api/commands";
-import { MODE_ORDER, MODES, SPEEDS } from "@/features/purifier/copy";
+import { LIGHT_DETECTION_SPEED_LIMIT, MODE_ORDER, MODES, SPEEDS } from "@/features/purifier/copy";
 import { AutoProfilePicker } from "@/features/purifier/ui/auto-profile-picker";
 import { PendingMark } from "@/features/purifier/ui/pending-mark";
 import { Section } from "@/shared/ui/section";
@@ -61,7 +61,12 @@ export function FanCard({ deviceId, state, status }: FanCardProps) {
             onChange={(value) => mode.mutate(value)}
           />
           {status.mode != null && (
-            <p className="text-sm text-base-content/70">{MODES[status.mode].description}</p>
+            <p className="text-sm text-base-content/70">
+              {MODES[status.mode].description}
+              {status.lightDetection === true &&
+                MODES[status.mode].dimmedByLightDetection &&
+                ` ${LIGHT_DETECTION_SPEED_LIMIT}`}
+            </p>
           )}
         </div>
 

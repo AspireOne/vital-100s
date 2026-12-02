@@ -5,16 +5,30 @@ type FanMode = components["schemas"]["FanMode"];
 type AutoProfile = components["schemas"]["AutoProfile"];
 type Setting = components["schemas"]["Setting"];
 
-export const MODES: Record<FanMode, { label: string; description: string }> = {
-  manual: { label: "Manual", description: "Runs at the speed you choose." },
-  auto: { label: "Auto", description: "Adjusts the fan speed to the air quality." },
+/** `dimmedByLightDetection`: light detection limits the mode to medium speed in darkness. */
+export const MODES: Record<
+  FanMode,
+  { label: string; description: string; dimmedByLightDetection: boolean }
+> = {
+  manual: {
+    label: "Manual",
+    description: "Runs at the speed you choose.",
+    dimmedByLightDetection: false,
+  },
+  auto: {
+    label: "Auto",
+    description: "Adjusts the fan speed to the air quality.",
+    dimmedByLightDetection: true,
+  },
   sleep: {
     label: "Sleep",
     description: "Runs quietly. Its details are set in the VeSync app.",
+    dimmedByLightDetection: false,
   },
   pet: {
     label: "Pet",
     description: "Adjusts the fan speed to the air quality, tuned for pet hair and dander.",
+    dimmedByLightDetection: true,
   },
 };
 
@@ -55,7 +69,10 @@ export const DISPLAY_FOLLOWS_LIGHT_DETECTION =
   "Light detection controls the display. Turn light detection off to set the display yourself.";
 
 export const LIGHT_DETECTION_HELP =
-  "Uses room light to control the panel. In darkness the panel turns off, and Auto and Pet modes are limited to medium speed.";
+  "Uses room light to control the panel. In darkness the panel turns off in every mode, and Auto and Pet modes run at most at medium speed.";
+
+export const LIGHT_DETECTION_SPEED_LIMIT =
+  "Light detection is on, so in a dark room this mode runs at most at medium speed.";
 
 export const CHILD_LOCK_HELP = "Locks the buttons on the purifier to prevent accidental changes.";
 
