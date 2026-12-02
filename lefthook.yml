@@ -1,27 +1,65 @@
 min_version: 2.1.7
 glob_matcher: doublestar
 
+# Each side fixes its staged files first, so the checks after it read the fixed source.
 pre-commit:
   parallel: true
   jobs:
-    # Fix lint and format staged Python files, then restage them.
-    - name: backend-fix
+    - name: backend
       root: backend/
-      glob: "**/*.py"
-      stage_fixed: true
-      run: uv run --locked ruff check --fix {staged_files} && uv run --locked ruff format {staged_files}
+      group:
+        piped: true
+        jobs:
+          - name: backend-fix
+            glob: "**/*.py"
+            stage_fixed: true
+            run: uv run --locked ruff check --fix {staged_files} && uv run --locked ruff format {staged_files}
 
-    - name: backend-types
-      root: backend/
-      glob: "**/*.py"
-      run: uv run --locked ty check
+          - group:
+              parallel: true
+              jobs:
+                - name: backend-types
+                  glob: "**/*.py"
+                  run: uv run --locked ty check
 
-    # Tests also fail when openapi.json no longer matches the API.
-    - name: backend-tests
-      root: backend/
+                # Tests also fail when openapi.json no longer matches the API.
+                - name: backend-tests
+                  glob:
+                    - "**/*.py"
+                    - "**/openapi.json"
+                    - "**/pyproject.toml"
+                    - "**/uv.lock"
+                  run: uv run --locked pytest -q
+
+    - name: frontend
+      root: frontend/
+      group:
+        piped: true
+        jobs:
+          - name: frontend-format
+            glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,json,jsonc,css,md,yml,yaml,html}"
+            stage_fixed: true
+            run: pnpm exec oxfmt --write --no-error-on-unmatched-pattern {staged_files}
+
+          - name: frontend-lint-fix
+            glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+            stage_fixed: true
+            run: pnpm exec oxlint --fix --no-error-on-unmatched-pattern {staged_files}
+
+          - name: frontend-check
+            glob:
+              - "**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,css}"
+              - "**/package.json"
+              - "**/pnpm-lock.yaml"
+              - "**/tsconfig.json"
+            run: pnpm check
+
+    # The frontend's API types must match the committed OpenAPI document.
+    - name: api-types
       glob:
-        - "**/*.py"
-        - "openapi.json"
-        - "pyproject.toml"
-        - "uv.lock"
-      run: uv run --locked pytest -q
+        - "backend/openapi.json"
+        - "frontend/generated/api/schema.ts"
+      run: |
+        cd frontend && pnpm --silent api:sync > /dev/null &&
+        git diff --exit-code --stat -- generated/api/schema.ts ||
+        { echo "generated/api/schema.ts was out of date and has been regenerated. Stage it."; exit 1; }

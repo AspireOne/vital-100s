@@ -1,0 +1,9 @@
+extends:
+  - minimal
+
+rules:
+  struct: error
+  no-unresolved-refs: error
+  # The frontend and API share an origin, and Tailscale controls who can reach them.
+  no-empty-servers: off
+  security-defined: off

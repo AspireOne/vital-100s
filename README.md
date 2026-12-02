@@ -11,6 +11,7 @@ VeSync's cloud, as the official app does.
 | Directory | Contents |
 | --- | --- |
 | [`backend/`](backend/README.md) | Python API server. It holds the VeSync session and serves the purifier state to every client. |
+| [`frontend/`](frontend/README.md) | React app, installed as a PWA on phones and PCs. |
 
 One server serves every client, so a phone and a PC see the same state, including
 commands that VeSync accepted but does not report yet. The server is meant to be reached

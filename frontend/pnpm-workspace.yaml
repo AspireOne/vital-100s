@@ -1,0 +1,9 @@
+allowBuilds:
+  esbuild: true
+  unrs-resolver: true
+dedupePeers: true
+minimumReleaseAgeExclude:
+  - globster@1.0.0
+  - knip@6.50.0
+  - tailwind-merge@3.7.3
+  - vite@8.4.1
