@@ -39,36 +39,38 @@ export function ReportedDataCard({ state }: { state: DeviceState }) {
       </p>
       {/* Below md, each row stacks its cells, as three columns do not fit a phone. daisyUI
           draws row dividers on the cells, so stacked cells other than the last drop theirs. */}
-      <table className="table">
-        <thead className="max-md:hidden">
-          <tr>
-            <th>Field</th>
-            <th>Value</th>
-            <th>Description</th>
-          </tr>
-        </thead>
-        {groups(state, now).map((group) => (
-          <tbody key={group.title}>
+      <div className="md:max-h-128 md:overflow-y-auto">
+        <table className="table-pin-rows table table-sm">
+          <thead className="max-md:hidden">
             <tr>
-              <th colSpan={3} className="bg-base-200 text-base-content/70">
-                {group.title}
-              </th>
+              <th>Field</th>
+              <th>Value</th>
+              <th>Description</th>
             </tr>
-            {group.rows.map((row) => (
-              <tr key={row.field} className="align-top max-md:flex max-md:flex-col max-md:py-2">
-                <td className="max-md:border-b-0 max-md:py-0.5 md:whitespace-nowrap">
-                  <span className="font-medium">{row.label}</span>
-                  <code className="block text-xs text-base-content/50">{row.field}</code>
-                </td>
-                <td className="break-words tabular-nums max-md:border-b-0 max-md:py-0.5">
-                  {row.value}
-                </td>
-                <td className="text-base-content/60 max-md:py-0.5">{row.description}</td>
+          </thead>
+          {groups(state, now).map((group) => (
+            <tbody key={group.title}>
+              <tr>
+                <th colSpan={3} className="bg-base-200 text-base-content/70">
+                  {group.title}
+                </th>
               </tr>
-            ))}
-          </tbody>
-        ))}
-      </table>
+              {group.rows.map((row) => (
+                <tr key={row.field} className="align-top max-md:flex max-md:flex-col max-md:py-2">
+                  <td className="max-md:border-b-0 max-md:py-0.5 md:whitespace-nowrap">
+                    <span className="font-medium">{row.label}</span>{" "}
+                    <code className="text-xs text-base-content/50">{row.field}</code>
+                  </td>
+                  <td className="break-words tabular-nums max-md:border-b-0 max-md:py-0.5">
+                    {row.value}
+                  </td>
+                  <td className="text-base-content/60 max-md:py-0.5">{row.description}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
     </Section>
   );
 }

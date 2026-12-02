@@ -23,7 +23,7 @@ export default function DevicePage() {
   const { status } = state.data;
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 lg:grid-cols-3 lg:items-start">
+      <div className="grid gap-4 lg:grid-cols-3">
         {status != null && <FilterCard deviceId={device.id} state={state.data} status={status} />}
         <FirmwareCard deviceId={device.id} />
         <AccountCard />

@@ -27,15 +27,12 @@ export default function PurifierPage() {
       {status == null ? (
         <p className="mt-16 text-center text-base-content/70">Reading the purifier’s status…</p>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 md:items-start">
-          <div className="flex flex-col gap-4">
-            <AirQualityCard status={status} />
-            <FanCard deviceId={device.id} state={state.data} status={status} />
-          </div>
-          <div className="flex flex-col gap-4">
-            <PanelCard deviceId={device.id} state={state.data} status={status} />
-            <OffTimerCard deviceId={device.id} state={state.data} status={status} />
-          </div>
+        // Filled column by column, so phones keep this order, and cards in a row share a height.
+        <div className="grid gap-4 md:grid-flow-col md:grid-cols-2 md:grid-rows-[auto_auto]">
+          <AirQualityCard status={status} />
+          <FanCard deviceId={device.id} state={state.data} status={status} />
+          <PanelCard deviceId={device.id} state={state.data} status={status} />
+          <OffTimerCard deviceId={device.id} state={state.data} status={status} />
         </div>
       )}
     </div>
