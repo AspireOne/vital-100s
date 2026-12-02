@@ -1,4 +1,3 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import {
   isRouteErrorResponse,
   Links,
@@ -8,8 +7,8 @@ import {
   ScrollRestoration,
 } from "react-router";
 
-import { queryClient } from "@/shared/api/query-client";
 import { logger } from "@/shared/logger";
+import { Providers } from "@/shell/providers";
 
 import type { Route } from "./+types/root";
 import type { ReactNode } from "react";
@@ -43,9 +42,9 @@ export function Layout({ children }: { children: ReactNode }) {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <Providers>
       <Outlet />
-    </QueryClientProvider>
+    </Providers>
   );
 }
 
