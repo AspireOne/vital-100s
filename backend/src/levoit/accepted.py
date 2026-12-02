@@ -11,8 +11,11 @@ STATUS_GRACE_SECONDS = 200
 def _status_value(reading: Reading, field: str) -> int | str | None:
     if field == "workMode":
         return reading.mode
-    _, dot, child = field.partition(".")
-    value = reading.auto_preferences.get(child) if dot else reading.fields.get(field)
+    # A dotted name is a field nested in an object field, as in `overlay`.
+    parent, dot, child = field.partition(".")
+    value = reading.fields.get(parent)
+    if dot:
+        value = value.get(child) if isinstance(value, dict) else None
     if child == "autoPreferenceType" and isinstance(value, str):
         return value.casefold()
     return value if type(value) in (int, str) else None

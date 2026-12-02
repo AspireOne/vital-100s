@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { setAutoPreference, useDeviceCommand } from "@/features/purifier/api/commands";
 import { AUTO_PROFILE_ORDER, AUTO_PROFILES } from "@/features/purifier/copy";
+import { sqftToSqm, sqmToSqft } from "@/features/purifier/readings";
 import { PendingMark } from "@/features/purifier/ui/pending-mark";
 import { formText } from "@/shared/form";
 import { Segmented } from "@/shared/ui/segmented";
@@ -11,12 +12,6 @@ import type { components } from "@generated/api/schema";
 
 type AutoProfile = components["schemas"]["AutoProfile"];
 
-/** VeSync takes square feet; the page shows square metres. */
-const SQFT_PER_SQM = 10.763_910_4;
-
-const toSqm = (sqft: number) => Math.round(sqft / SQFT_PER_SQM);
-const toSqft = (sqm: number) => Math.round(sqm * SQFT_PER_SQM);
-
 type AutoProfilePickerProps = { deviceId: string; state: DeviceState; status: PurifierStatus };
 
 /** Default and Quiet apply at once. Efficient needs the room size first. */
@@ -25,7 +20,7 @@ export function AutoProfilePicker({ deviceId, state, status }: AutoProfilePicker
   // Efficient is chosen locally until its room size is applied.
   const [choosingEfficient, setChoosingEfficient] = useState(false);
   const shown: AutoProfile | null = choosingEfficient ? "efficient" : status.autoProfile;
-  const storedSqm = status.roomSizeSqft == null ? null : toSqm(status.roomSizeSqft);
+  const storedSqm = status.roomSizeSqft == null ? null : Math.round(sqftToSqm(status.roomSizeSqft));
 
   return (
     <div className="flex flex-col gap-2">
@@ -57,7 +52,7 @@ export function AutoProfilePicker({ deviceId, state, status }: AutoProfilePicker
             event.preventDefault();
             const sqm = Number(formText(event.currentTarget, "roomSize"));
             preference.mutate(
-              { profile: "efficient", roomSizeSqft: toSqft(sqm) },
+              { profile: "efficient", roomSizeSqft: Math.round(sqmToSqft(sqm)) },
               { onSuccess: () => setChoosingEfficient(false) },
             );
           }}

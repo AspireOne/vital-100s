@@ -1,4 +1,5 @@
 import { cancelTimer, startTimer, useDeviceCommand } from "@/features/purifier/api/commands";
+import { remainingSeconds } from "@/features/purifier/readings";
 import { PendingMark } from "@/features/purifier/ui/pending-mark";
 import { formText } from "@/shared/form";
 import { formatDuration } from "@/shared/format";
@@ -20,9 +21,7 @@ export function OffTimerCard({ deviceId, state, status }: OffTimerCardProps) {
   const timer = status.timer;
   const running = timer != null && timer.remainingSeconds > 0;
   const now = useNow(1000, running);
-  const remaining = running
-    ? timer.remainingSeconds - (now - new Date(timer.measuredAt).getTime()) / 1000
-    : 0;
+  const remaining = running ? remainingSeconds(timer, now) : 0;
 
   return (
     <Section

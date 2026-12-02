@@ -1825,7 +1825,8 @@
           "default",
           "quiet",
           "efficient"
-        ]
+        ],
+        "description": "`autoPreferenceType` values, also the API's names for the profiles."
       },
       "Connecting": {
         "properties": {
@@ -2041,7 +2042,8 @@
           "auto",
           "sleep",
           "pet"
-        ]
+        ],
+        "description": "`workMode` values, also the API's names for the modes."
       },
       "Firmware": {
         "properties": {

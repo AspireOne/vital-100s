@@ -5,6 +5,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 
 from pyvesync import VeSync
@@ -17,8 +18,6 @@ from .errors import ErrorCode, LevoitError
 
 LOGGER = logging.getLogger(__name__)
 MODEL_PREFIX = "LAP-V102S"
-MODES = ("manual", "auto", "sleep", "pet")
-AUTO_PROFILES = ("default", "quiet", "efficient")
 FAN_SPEEDS = (1, 2, 3, 4)
 # setAutoPreference carries a room size, as pyvesync sends it, even for profiles that ignore it.
 IGNORED_ROOM_SIZE_SQFT = 600
@@ -32,6 +31,23 @@ DEVICE_OFFLINE_CODE = -11300030
 # Also returned for setDisplay while light detection controls the panel.
 NOT_SUPPORTED_CODE = "11017000"
 TOKEN_FILE_MODE = 0o600
+
+
+class FanMode(StrEnum):
+    """`workMode` values, also the API's names for the modes."""
+
+    MANUAL = "manual"
+    AUTO = "auto"
+    SLEEP = "sleep"
+    PET = "pet"
+
+
+class AutoProfile(StrEnum):
+    """`autoPreferenceType` values, also the API's names for the profiles."""
+
+    DEFAULT = "default"
+    QUIET = "quiet"
+    EFFICIENT = "efficient"
 
 
 def rejected(message: str) -> LevoitError:
@@ -73,7 +89,7 @@ class Reading:
     def mode(self) -> str | None:
         value = self.fields.get("workMode")
         mode = value.casefold() if isinstance(value, str) else None
-        return mode if mode in MODES else None
+        return mode if mode in FanMode else None
 
     @property
     def auto_preferences(self) -> dict:
@@ -316,7 +332,7 @@ class PurifierCloud:
         )
 
     async def set_mode(self, device_id: str, mode: str, manual_speed: int | None) -> Change:
-        if mode not in MODES:
+        if mode not in FanMode:
             raise ValueError(f"Unsupported fan mode {mode!r}")
         if mode == "manual":
             # Manual mode is set through its speed, keeping the saved one when known.
@@ -341,7 +357,7 @@ class PurifierCloud:
 
     async def set_auto(self, device_id: str, profile: str, room_size_sqft: int | None) -> Change:
         """Set the Auto profile. Only Efficient takes a room size."""
-        if profile not in AUTO_PROFILES:
+        if profile not in AutoProfile:
             raise ValueError(f"Unsupported Auto profile {profile!r}")
         fields: dict[str, int | str] = {"autoPreference.autoPreferenceType": profile}
         if profile == "efficient":

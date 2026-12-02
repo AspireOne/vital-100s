@@ -18,13 +18,11 @@ from .errors import ErrorCode, LevoitError, classify, described
 from .models import (
     AirQualityHistory,
     ApiError,
-    AutoProfile,
     Connecting,
     Countdown,
     Device,
     DeviceState,
     ExpiredSettings,
-    FanMode,
     Firmware,
     PendingSetting,
     Pm25Sample,
@@ -35,10 +33,11 @@ from .models import (
     SignedOut,
 )
 from .vesync import (
-    AUTO_PROFILES,
     HISTORY_SAMPLE_SECONDS,
     SECONDS_PER_HOUR,
+    AutoProfile,
     Change,
+    FanMode,
     PurifierCloud,
     Reading,
 )
@@ -108,7 +107,7 @@ def purifier_status(reading: Reading, accepted: AcceptedSettings) -> PurifierSta
         light_detection=reading.switch("lightDetectionSwitch"),
         ambient_light=reading.number("environmentLightState"),
         child_lock=reading.switch("childLockSwitch"),
-        auto_profile=AutoProfile(profile) if profile in AUTO_PROFILES else None,
+        auto_profile=AutoProfile(profile) if profile in AutoProfile else None,
         room_size_sqft=room_size if type(room_size) is int and room_size > 0 else None,
         # An accepted timer counts down from when VeSync accepted it.
         timer=_countdown(

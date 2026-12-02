@@ -319,7 +319,10 @@ export interface components {
             message: string;
         };
         AutoPreferenceRequest: components["schemas"]["EfficientAutoPreference"] | components["schemas"]["FixedAutoPreference"];
-        /** @enum {string} */
+        /**
+         * @description `autoPreferenceType` values, also the API's names for the profiles.
+         * @enum {string}
+         */
         AutoProfile: "default" | "quiet" | "efficient";
         /** @description A saved session is being resumed after the server started. */
         Connecting: {
@@ -378,7 +381,10 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
-        /** @enum {string} */
+        /**
+         * @description `workMode` values, also the API's names for the modes.
+         * @enum {string}
+         */
         FanMode: "manual" | "auto" | "sleep" | "pet";
         Firmware: {
             current: string | null;

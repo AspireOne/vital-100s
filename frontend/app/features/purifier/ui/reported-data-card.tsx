@@ -5,6 +5,7 @@ import {
   SETTING_NAMES,
   SPEEDS,
 } from "@/features/purifier/copy";
+import { remainingSeconds, sqftToSqm } from "@/features/purifier/readings";
 import { formatDuration } from "@/shared/format";
 import { useNow } from "@/shared/hooks/use-now";
 import { Section } from "@/shared/ui/section";
@@ -17,7 +18,6 @@ type Row = { field: string; label: string; value: string; description: string };
 type Group = { title: string; rows: Row[] };
 
 const SPEED_SCALE = "The four steps are 1 low, 2 medium, 3 high and 4 turbo.";
-const SQFT_PER_SQM = 10.763_910_4;
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 /**
@@ -287,7 +287,7 @@ function settings(status: PurifierStatus, now: number): Row[] {
       value:
         status.roomSizeSqft == null
           ? "–"
-          : `${status.roomSizeSqft} ft² · ${(status.roomSizeSqft / SQFT_PER_SQM).toFixed(1)} m²`,
+          : `${status.roomSizeSqft} ft² · ${sqftToSqm(status.roomSizeSqft).toFixed(1)} m²`,
       description: "Used by Efficient Auto only. VeSync stores square feet.",
     },
     {
@@ -326,8 +326,7 @@ function settings(status: PurifierStatus, now: number): Row[] {
 /** Time left now, then the raw seconds and when VeSync measured them. */
 function countdown(value: Countdown | null, now: number) {
   if (value == null) return "–";
-  const left = value.remainingSeconds - (now - new Date(value.measuredAt).getTime()) / 1000;
-  return `${formatDuration(value.remainingSeconds > 0 ? left : 0)} (${value.remainingSeconds} s at ${timeFormat.format(new Date(value.measuredAt))})`;
+  return `${formatDuration(remainingSeconds(value, now))} (${value.remainingSeconds} s at ${timeFormat.format(new Date(value.measuredAt))})`;
 }
 
 function unit(value: number | null, suffix: string) {

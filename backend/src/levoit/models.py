@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel
 from pydantic.alias_generators import to_camel
 
 from .errors import ErrorCode
-from .vesync import FAN_SPEEDS, MAX_TIMER_HOURS
+from .vesync import FAN_SPEEDS, MAX_TIMER_HOURS, AutoProfile, FanMode
 
 
 class ApiModel(BaseModel):
@@ -20,19 +20,6 @@ class ApiModel(BaseModel):
         # Reject unknown request fields instead of silently dropping them.
         extra="forbid",
     )
-
-
-class FanMode(StrEnum):
-    MANUAL = "manual"
-    AUTO = "auto"
-    SLEEP = "sleep"
-    PET = "pet"
-
-
-class AutoProfile(StrEnum):
-    DEFAULT = "default"
-    QUIET = "quiet"
-    EFFICIENT = "efficient"
 
 
 class Setting(StrEnum):
