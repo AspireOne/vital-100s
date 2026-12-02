@@ -25,6 +25,7 @@ class ErrorCode(StrEnum):
     VESYNC_REJECTED = "vesync_rejected"
     VESYNC_UNREACHABLE = "vesync_unreachable"
     VESYNC_TIMEOUT = "vesync_timeout"
+    SERVER_ERROR = "server_error"
 
 
 HTTP_STATUS = {
@@ -39,6 +40,7 @@ HTTP_STATUS = {
     ErrorCode.VESYNC_REJECTED: HTTPStatus.BAD_GATEWAY,
     ErrorCode.VESYNC_UNREACHABLE: HTTPStatus.BAD_GATEWAY,
     ErrorCode.VESYNC_TIMEOUT: HTTPStatus.GATEWAY_TIMEOUT,
+    ErrorCode.SERVER_ERROR: HTTPStatus.INTERNAL_SERVER_ERROR,
 }
 
 
@@ -51,25 +53,32 @@ class LevoitError(Exception):
         self.message = message
 
 
+def described(error: BaseException) -> str:
+    """The exception's type and message, such as "ClientConnectorError: Cannot connect"."""
+    message = str(error)
+    return f"{type(error).__name__}: {message}" if message else type(error).__name__
+
+
 def classify(error: Exception) -> LevoitError | None:
-    """Translate a failure of a VeSync operation, or return None for an unexpected one."""
+    """Translate a failure of a VeSync operation, or return None for an unexpected one.
+
+    Messages end with the underlying failure, so clients see what pyvesync reported.
+    """
     if isinstance(error, LevoitError):
         return error
-    if isinstance(error, VeSyncRateLimitError):
-        return LevoitError(
-            ErrorCode.RATE_LIMITED,
-            "VeSync is limiting requests. Wait a minute before trying again.",
-        )
-    # A token error escapes pyvesync only after its automatic re-login failed.
-    if isinstance(error, VeSyncLoginError | VeSyncTokenError):
-        return LevoitError(ErrorCode.SIGNED_OUT, "VeSync ended the session. Sign in again.")
     if isinstance(error, TimeoutError):
         return LevoitError(ErrorCode.VESYNC_TIMEOUT, "VeSync took too long to respond.")
-    if isinstance(error, VeSyncServerError | ClientError):
-        return LevoitError(ErrorCode.VESYNC_UNREACHABLE, "Could not reach VeSync.")
-    if isinstance(error, VeSyncError):
-        return LevoitError(
-            ErrorCode.VESYNC_REJECTED,
-            "VeSync returned an error or an unreadable response.",
-        )
-    return None
+    if isinstance(error, VeSyncRateLimitError):
+        code = ErrorCode.RATE_LIMITED
+        message = "VeSync is limiting requests. Wait a minute before trying again."
+    # A token error escapes pyvesync only after its automatic re-login failed.
+    elif isinstance(error, VeSyncLoginError | VeSyncTokenError):
+        code, message = ErrorCode.SIGNED_OUT, "VeSync ended the session. Sign in again."
+    elif isinstance(error, VeSyncServerError | ClientError):
+        code, message = ErrorCode.VESYNC_UNREACHABLE, "Could not reach VeSync."
+    elif isinstance(error, VeSyncError):
+        code = ErrorCode.VESYNC_REJECTED
+        message = "VeSync returned an error or an unreadable response."
+    else:
+        return None
+    return LevoitError(code, f"{message} ({described(error)})")

@@ -86,7 +86,7 @@ class FakeCloud(PurifierCloud):
         return await self._write(device_id, "delTimer", {}, {"timerRemain": 0})
 
     async def history(self, device_id: str, start: int, end: int) -> list[tuple[int, int]]:
-        return [(start, 4), (start + 900, 0), (end, 9)]
+        return [(start, 4), (start + 900, 0), (end - 900, 9)]
 
     async def firmware(self, device_id: str) -> tuple[str | None, str | None]:
         return "1.0.0", "1.0.1"

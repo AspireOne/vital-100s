@@ -202,7 +202,9 @@ class Pm25Sample(ApiModel):
 
 class AirQualityHistory(ApiModel):
     start: datetime
-    end: datetime = Field(description="The latest full hour. VeSync rejects partial hours.")
+    end: datetime = Field(
+        description="The latest full hour, not included: its reading comes with the next hour."
+    )
     interval_seconds: int = Field(description="Spacing of readings. Larger gaps mean missing data.")
     samples: list[Pm25Sample]
 

@@ -60,11 +60,15 @@ export function timeTicks(start: number, end: number, maxCount: number) {
   } else {
     first.setHours(24, 0, 0, 0);
   }
+  const daily = step >= DAY_MS;
   const ticks: number[] = [];
-  for (let time = first.getTime(); time <= end; time += step) {
-    if (time >= start) ticks.push(time);
+  // Daily ticks advance by calendar days, which are 23 or 25 hours long when DST changes.
+  for (const tick = first; tick.getTime() <= end;) {
+    if (tick.getTime() >= start) ticks.push(tick.getTime());
+    if (daily) tick.setDate(tick.getDate() + step / DAY_MS);
+    else tick.setTime(tick.getTime() + step);
   }
-  return { ticks, daily: step >= DAY_MS };
+  return { ticks, daily };
 }
 
 /** The point closest in time to `time`. `points` must be sorted by time. */

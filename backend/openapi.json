@@ -1762,7 +1762,7 @@
           "end": {
             "type": "string",
             "format": "date-time",
-            "description": "The latest full hour. VeSync rejects partial hours."
+            "description": "The latest full hour, not included: its reading comes with the next hour."
           },
           "intervalSeconds": {
             "type": "integer",
@@ -2009,7 +2009,8 @@
           "rate_limited",
           "vesync_rejected",
           "vesync_unreachable",
-          "vesync_timeout"
+          "vesync_timeout",
+          "server_error"
         ]
       },
       "ExpiredSettings": {

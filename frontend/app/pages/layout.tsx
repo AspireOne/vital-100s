@@ -7,6 +7,7 @@ import { type Device, type DeviceContext } from "@/features/purifier/device-cont
 import { ConnectionStatus } from "@/features/purifier/ui/connection-status";
 import { sessionQueryOptions } from "@/features/session/api";
 import { SignInPage } from "@/features/session/sign-in-page";
+import { SignOutButton } from "@/features/session/sign-out-button";
 import { ErrorDetails } from "@/shared/ui/error-details";
 import { AppShell, type NavItem } from "@/shell/app-shell";
 
@@ -54,7 +55,12 @@ export default function SessionLayout() {
       if (device == null) {
         return (
           <CenteredMessage>
-            No Vital 100S purifier is registered to this VeSync account.
+            <p>No Vital 100S purifier is registered to this VeSync account.</p>
+            <p className="text-sm text-base-content/70">
+              The server lists the account’s purifiers when it signs in. To use another account, or
+              after adding the purifier in the VeSync app, sign out and sign in again.
+            </p>
+            <SignOutButton />
           </CenteredMessage>
         );
       }

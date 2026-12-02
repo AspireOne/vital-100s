@@ -289,7 +289,7 @@ async def test_four_weeks_are_requested_in_aligned_windows_without_duplicate_poi
 
         samples = await cloud.history("purifier", START, end)
 
-    assert samples == [(START + WEEK + 900, 0), (START + 2 * WEEK, 7), (end, 3)]
+    assert samples == [(START + WEEK + 900, 0), (START + 2 * WEEK, 7)]
     calls = [call.args for call in transport.await_args_list]
     assert [(body["startTime"], body["endTime"]) for _, _, body, _ in calls] == [
         (START, START + WEEK),
@@ -310,5 +310,5 @@ async def test_rejected_history_does_not_appear_as_an_empty_chart(cloud):
     with patch.object(VeSync, "async_call_api", new_callable=AsyncMock) as transport:
         transport.return_value = ({"code": -11000017, "msg": "illegal argument"}, 200)
 
-        with pytest.raises(LevoitError, match="could not load air quality history"):
+        with pytest.raises(LevoitError, match=r"could not load .* \(code -11000017: illegal"):
             await cloud.history("purifier", START, START + 86_400)

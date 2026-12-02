@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .accepted import AcceptedSettings
-from .errors import ErrorCode, LevoitError, classify
+from .errors import ErrorCode, LevoitError, classify, described
 from .models import (
     AirQualityHistory,
     ApiError,
@@ -242,13 +242,20 @@ class PurifierService:
         """Send a command and hold the accepted setting against stale status reads."""
         purifier = self._purifier(device_id)
         async with purifier.commands:
+            # A command queued behind another can outlive the session it was sent in.
+            if purifier.ended:
+                raise LevoitError(
+                    ErrorCode.SIGNED_OUT,
+                    "The VeSync session ended before the command was sent. Try again.",
+                )
             if purifier.reading is None:
                 await self._refresh(purifier)
             reading = purifier.reading
             if reading is None:
                 raise RuntimeError("A successful refresh always stores a reading.")
             change = await self._call(send(purifier.accepted.overlay(reading)))
-            purifier.accepted.apply(change, reading, datetime.now(UTC))
+            # Compare with the newest reading, which a poll may have replaced meanwhile.
+            purifier.accepted.apply(change, purifier.reading or reading, datetime.now(UTC))
             purifier.expired = None
             purifier.publish()
         return purifier.state()
@@ -331,9 +338,16 @@ class PurifierService:
     async def _read_status(self, purifier: Purifier) -> None:
         try:
             reading = await self._call(self.cloud.status(purifier.device.id))
-        except LevoitError as error:
-            LOGGER.warning("Could not read the purifier status (%s)", error.code)
-            purifier.error = error
+        except Exception as failure:
+            if isinstance(failure, LevoitError):
+                LOGGER.warning("Could not read the purifier status (%s)", failure.code)
+                purifier.error = failure
+            else:
+                LOGGER.exception("Reading the purifier status failed unexpectedly")
+                purifier.error = LevoitError(
+                    ErrorCode.SERVER_ERROR,
+                    f"The server failed to read the status ({described(failure)}).",
+                )
             purifier.publish()
             raise
         finally:
@@ -358,7 +372,8 @@ class PurifierService:
             if delay > 0:
                 await asyncio.sleep(delay)
                 continue
-            with suppress(LevoitError):
+            # `_read_status` logs and publishes every failure; the next poll tries again.
+            with suppress(Exception):
                 await self._refresh(purifier)
 
     async def _restore(self) -> None:

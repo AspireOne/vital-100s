@@ -227,7 +227,11 @@ class PurifierCloud:
         return Reading(datetime.now(UTC), fields)
 
     async def history(self, device_id: str, start: int, end: int) -> list[tuple[int, int]]:
-        """Return (Unix time, PM2.5) samples, skipping readings VeSync marks as missing."""
+        """Return (Unix time, PM2.5) samples from `start` up to, not including, `end`.
+
+        Readings VeSync marks as missing are skipped. A reading at `end` belongs to the next
+        range, so every range of the same length expects the same number of readings.
+        """
         client = self._client()
         device = self._device(device_id)
         # VeSync rejected requests ending between reporting hours.
@@ -264,8 +268,13 @@ class PurifierCloud:
                 },
                 Helpers.req_header_bypass(),
             )
-            if not isinstance(response, dict) or str(response.get("code")) != "0":
-                raise rejected("VeSync could not load air quality history.")
+            if not isinstance(response, dict):
+                raise rejected("VeSync returned no air quality history.")
+            if str(response.get("code")) != "0":
+                raise rejected(
+                    "VeSync could not load air quality history "
+                    f"(code {response.get('code')}: {response.get('msg')})."
+                )
             result = response.get("result")
             rows = result.get("airQuality") if isinstance(result, dict) else None
             if not isinstance(rows, list):
@@ -277,7 +286,7 @@ class PurifierCloud:
                 # Negative values mark missing readings.
                 if (
                     type(timestamp) is int
-                    and start <= timestamp <= end
+                    and start <= timestamp < end
                     and type(pm25) is int
                     and pm25 >= 0
                 ):

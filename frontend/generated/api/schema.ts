@@ -306,7 +306,7 @@ export interface components {
             start: string;
             /**
              * Format: date-time
-             * @description The latest full hour. VeSync rejects partial hours.
+             * @description The latest full hour, not included: its reading comes with the next hour.
              */
             end: string;
             /** @description Spacing of readings. Larger gaps mean missing data. */
@@ -371,7 +371,7 @@ export interface components {
             roomSizeSqft: number;
         };
         /** @enum {string} */
-        ErrorCode: "signed_out" | "sign_in_rejected" | "device_not_found" | "device_offline" | "display_follows_light_detection" | "timer_active" | "timer_missing" | "rate_limited" | "vesync_rejected" | "vesync_unreachable" | "vesync_timeout";
+        ErrorCode: "signed_out" | "sign_in_rejected" | "device_not_found" | "device_offline" | "display_follows_light_detection" | "timer_active" | "timer_missing" | "rate_limited" | "vesync_rejected" | "vesync_unreachable" | "vesync_timeout" | "server_error";
         /** @description Accepted settings that VeSync still reported differently after the grace period. */
         ExpiredSettings: {
             settings: components["schemas"]["Setting"][];

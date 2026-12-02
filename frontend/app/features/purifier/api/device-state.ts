@@ -14,6 +14,13 @@ export type Setting = components["schemas"]["Setting"];
 const EVENTS_PATH = "/api/devices/{deviceId}/events" satisfies keyof paths;
 /** Wait before reopening a stream the server refused, for example while VeSync is down. */
 const REOPEN_DELAY_MS = 10_000;
+/**
+ * While watched, the server reads the status every minute and sends an event after each
+ * read, even a failed one. A longer silence means the connection died without an error,
+ * as it can when a phone sleeps, so the stream is reopened.
+ */
+const SILENCE_LIMIT_MS = 3 * 60_000;
+const SILENCE_CHECK_MS = 15_000;
 
 const log = logger.withContext("Events");
 
@@ -61,7 +68,14 @@ export function useDeviceEvents(deviceId: string): DeviceEvents {
     const url = EVENTS_PATH.replace("{deviceId}", encodeURIComponent(deviceId));
     const source = new EventSource(url);
     let reopenTimer: number | undefined;
+    let lastHeard = Date.now();
     const enter = (status: StreamStatus) => setStream({ status, since: Date.now() });
+    const reopen = () => setAttempt((value) => value + 1);
+    const watchdog = window.setInterval(() => {
+      if (Date.now() - lastHeard < SILENCE_LIMIT_MS) return;
+      log.warn("No events for too long; reopening the stream");
+      reopen();
+    }, SILENCE_CHECK_MS);
 
     source.onopen = () => {
       log.info("Stream open");
@@ -71,7 +85,8 @@ export function useDeviceEvents(deviceId: string): DeviceEvents {
       // The API contract: every event's data is a JSON DeviceState.
       const state = JSON.parse(event.data) as DeviceState;
       queryClient.setQueryData(deviceStateQueryOptions(deviceId).queryKey, state);
-      setLastEventAt(Date.now());
+      lastHeard = Date.now();
+      setLastEventAt(lastHeard);
     };
     source.onerror = () => {
       if (source.readyState !== EventSource.CLOSED) {
@@ -83,10 +98,12 @@ export function useDeviceEvents(deviceId: string): DeviceEvents {
       log.warn("Stream refused; checking the session");
       enter("refused");
       void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-      reopenTimer = window.setTimeout(() => setAttempt((value) => value + 1), REOPEN_DELAY_MS);
+      window.clearInterval(watchdog);
+      reopenTimer = window.setTimeout(reopen, REOPEN_DELAY_MS);
     };
 
     return () => {
+      window.clearInterval(watchdog);
       window.clearTimeout(reopenTimer);
       source.close();
     };

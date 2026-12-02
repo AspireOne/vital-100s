@@ -28,14 +28,18 @@ function onError(error: ApiRequestError) {
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),
   mutationCache: new MutationCache({ onError }),
+  // Requests go out even when the browser reports no network, so they fail visibly instead
+  // of waiting. A paused command would otherwise run on reconnect, perhaps much later.
   defaultOptions: {
     queries: {
+      networkMode: "always",
       retry: (failureCount, error) =>
         failureCount === 0 &&
         error instanceof ApiRequestError &&
         TRANSIENT_STATUSES.has(error.status),
     },
     mutations: {
+      networkMode: "always",
       // Commands change the purifier; repeating one is the user's decision.
       retry: false,
     },

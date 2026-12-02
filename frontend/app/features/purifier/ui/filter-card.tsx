@@ -44,7 +44,7 @@ export function FilterCard({ deviceId, state, status }: FilterCardProps) {
             Do this only after installing a new filter. Filter life goes back to 100%, and the
             current estimate cannot be restored.
           </p>
-          <div className="modal-action">
+          <div className="modal-action flex-wrap">
             <button type="submit" className="btn">
               Keep the current filter life
             </button>

@@ -200,6 +200,22 @@ async def test_unexpected_failures_are_not_disguised(signed_in, cloud):
     with pytest.raises(KeyError):
         await signed_in.refresh(DEVICE.id)
 
+    error = signed_in.state(DEVICE.id).error
+    assert error is not None
+    assert error.code == ErrorCode.SERVER_ERROR
+    assert "KeyError" in error.message
+
+
+async def test_polling_continues_after_an_unexpected_failure(signed_in, cloud):
+    cloud.status_failure = KeyError("powerSwitch")
+    states = signed_in.watch(DEVICE.id)
+    await anext(states)
+    await eventually(lambda: cloud.status_reads >= 2)
+
+    cloud.status_failure = None
+    await eventually(lambda: signed_in.state(DEVICE.id).status is not None)
+    await states.aclose()
+
 
 async def test_rejected_token_ends_the_session(signed_in, cloud, token_file):
     cloud.status_failure = VeSyncTokenError("expired")
@@ -242,6 +258,29 @@ async def test_status_is_polled_only_while_watched(signed_in, cloud):
     reads = cloud.status_reads
     await asyncio.sleep(FAST_POLL_SECONDS * 5)
     assert cloud.status_reads == reads
+
+
+async def test_queued_command_is_not_sent_after_its_session_ended(signed_in, cloud):
+    await signed_in.refresh(DEVICE.id)
+    release = asyncio.Event()
+
+    async def stalled_command(_):
+        await release.wait()
+        return await cloud.set_power(DEVICE.id, False)
+
+    first = asyncio.create_task(signed_in.command(DEVICE.id, stalled_command))
+    queued = asyncio.create_task(
+        signed_in.command(DEVICE.id, lambda _: cloud.set_child_lock(DEVICE.id, True))
+    )
+    await asyncio.sleep(0)
+    await signed_in.sign_out()
+    release.set()
+    await asyncio.gather(first, return_exceptions=True)
+
+    with pytest.raises(LevoitError) as error:
+        await queued
+    assert error.value.code == ErrorCode.SIGNED_OUT
+    assert [method for method, _ in cloud.sent if method == "setChildLock"] == []
 
 
 async def test_late_failure_from_an_ended_session_keeps_the_new_session(signed_in, cloud):

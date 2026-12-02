@@ -80,9 +80,11 @@ export function OffTimerCard({ deviceId, state, status }: OffTimerCardProps) {
         </form>
       )}
       <p className="text-sm text-base-content/70">
-        {status.power
-          ? "The purifier goes to standby when the timer ends."
-          : "Turn the purifier on to start a timer."}
+        {!status.power
+          ? "Turn the purifier on to start a timer."
+          : running && remaining <= 0
+            ? "The timer has run out. The next status read shows whether the purifier went to standby."
+            : "The purifier goes to standby when the timer ends."}
       </p>
     </Section>
   );
