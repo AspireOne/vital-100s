@@ -30,8 +30,15 @@ from .vesync import Reading
 MAX_HISTORY_HOURS = 28 * 24
 
 
+API_ERROR_CONTENT = {
+    "application/json": {"schema": {"$ref": f"#/components/schemas/{ApiError.__name__}"}},
+}
+
+
 def error_responses(*codes: ErrorCode) -> dict[int | str, dict[str, Any]]:
-    return {HTTP_STATUS[code].value: {"model": ApiError} for code in codes}
+    # Errors are always JSON. FastAPI would describe a `model` with the route's media type,
+    # which is wrong for the event stream.
+    return {HTTP_STATUS[code].value: {"content": API_ERROR_CONTENT} for code in codes}
 
 
 SESSION_ERRORS = (
