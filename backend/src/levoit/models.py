@@ -10,6 +10,10 @@ from pydantic.alias_generators import to_camel
 from .errors import ErrorCode
 from .vesync import FAN_SPEEDS, MAX_TIMER_HOURS, AutoProfile, FanMode
 
+MAX_SLEEP_PREPARATION_MINUTES = 4 * 60 - 1
+MAX_DURING_SLEEP_MINUTES = 12 * 60 - 1
+SLEEP_AUTO_SPEED = 5
+
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(
@@ -30,6 +34,7 @@ class Setting(StrEnum):
     MANUAL_SPEED = "manualSpeed"
     AUTO_PROFILE = "autoProfile"
     ROOM_SIZE_SQFT = "roomSizeSqft"
+    SLEEP_PREFERENCE = "sleepPreference"
     DISPLAY = "display"
     LIGHT_DETECTION = "lightDetection"
     CHILD_LOCK = "childLock"
@@ -82,6 +87,23 @@ class Countdown(ApiModel):
     measured_at: datetime
 
 
+class SleepPreference(ApiModel):
+    sleep_preference_type: Literal["default", "custom"]
+    cleaning_before_bed_switch: Literal[0, 1]
+    cleaning_before_bed_speed_level: int = Field(ge=0, le=max(FAN_SPEEDS), strict=True)
+    cleaning_before_bed_minutes: int = Field(ge=1, le=MAX_SLEEP_PREPARATION_MINUTES, strict=True)
+    white_noise_sleep_aid_switch: Literal[0, 1]
+    white_noise_sleep_aid_speed_level: int = Field(ge=0, le=max(FAN_SPEEDS), strict=True)
+    white_noise_sleep_aid_minutes: int = Field(ge=1, le=MAX_SLEEP_PREPARATION_MINUTES, strict=True)
+    during_sleep_speed_level: int = Field(
+        ge=0, le=SLEEP_AUTO_SPEED, strict=True, description="0 is minimum speed and 5 is Auto."
+    )
+    during_sleep_minutes: int = Field(ge=1, le=MAX_DURING_SLEEP_MINUTES, strict=True)
+    after_wake_up_power_switch: Literal[0, 1]
+    after_wake_up_work_mode: Literal[FanMode.MANUAL, FanMode.AUTO, FanMode.PET]
+    after_wake_up_fan_speed_level: int = Field(ge=min(FAN_SPEEDS), le=max(FAN_SPEEDS), strict=True)
+
+
 class PurifierStatus(ApiModel):
     """The purifier's status, with accepted commands applied.
 
@@ -110,6 +132,7 @@ class PurifierStatus(ApiModel):
     child_lock: bool | None
     auto_profile: AutoProfile | None
     room_size_sqft: int | None = Field(description="Room size used by Efficient Auto.")
+    sleep_preference: SleepPreference | None
     timer: Countdown | None = Field(description="Off timer. Zero seconds means no timer.")
     efficient_high_speed: Countdown | None = Field(
         description="Initial high-speed phase of Efficient Auto.",

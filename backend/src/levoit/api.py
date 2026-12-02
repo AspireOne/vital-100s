@@ -23,6 +23,7 @@ from .models import (
     Schedule,
     Session,
     SignInRequest,
+    SleepPreference,
     Switch,
     TimerRequest,
 )
@@ -179,6 +180,13 @@ async def set_display(device_id: DeviceId, body: Switch, service: Service) -> De
         device_id,
         lambda _: service.cloud.set_display(device_id, body.on),
     )
+
+
+@devices.put("/sleep-preference", responses=error_responses(ErrorCode.SLEEP_PREFERENCE_UNAVAILABLE))
+async def set_sleep_preference(
+    device_id: DeviceId, body: SleepPreference, service: Service
+) -> DeviceState:
+    return await service.set_sleep_preference(device_id, body)
 
 
 @devices.put("/light-detection")

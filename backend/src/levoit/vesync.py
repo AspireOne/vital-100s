@@ -101,7 +101,7 @@ class Reading:
 class Change:
     """Status fields that an accepted command set, keyed by status field name.
 
-    Fields nested in `autoPreference` use a dotted name.
+    Fields nested in a preference object use a dotted name.
     """
 
     fields: dict[str, int | str]
@@ -375,6 +375,14 @@ class PurifierCloud:
             "setAutoPreference",
             {"autoPreferenceType": profile, "roomSize": room_size_sqft},
             fields,
+        )
+
+    async def set_sleep_preference(self, device_id: str, data: dict[str, int | str]) -> Change:
+        return await self._write(
+            device_id,
+            "setSleepPreference",
+            data,
+            {f"sleepPreference.{name}": value for name, value in data.items()},
         )
 
     async def set_display(self, device_id: str, on: bool) -> Change:

@@ -7,8 +7,7 @@ export function RawStatusCard({ state }: { state: DeviceState }) {
       <summary className="collapse-title font-semibold">VeSync status response</summary>
       <div className="collapse-content space-y-2">
         <p className="text-sm text-base-content/70">
-          As VeSync sent it, without the changes it has not reported yet. Sleep mode settings appear
-          only here, under <code>sleepPreference</code>.
+          As VeSync sent it, without the changes it has not reported yet.
         </p>
         <pre className="overflow-x-auto rounded-field bg-base-200 p-3 text-xs">
           {state.raw == null ? "No status read yet." : JSON.stringify(state.raw, null, 2)}

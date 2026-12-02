@@ -7,6 +7,7 @@ import { FanCard } from "@/features/purifier/ui/fan-card";
 import { OffTimerCard } from "@/features/purifier/ui/off-timer-card";
 import { PanelCard } from "@/features/purifier/ui/panel-card";
 import { SchedulesCard } from "@/features/purifier/ui/schedules-card";
+import { SleepSettingsCard } from "@/features/purifier/ui/sleep-settings-card";
 import { StateNotices } from "@/features/purifier/ui/state-notices";
 import { ErrorDetails } from "@/shared/ui/error-details";
 
@@ -37,6 +38,13 @@ export default function PurifierPage() {
         </div>
       )}
       {status != null && <SchedulesCard deviceId={device.id} />}
+      {status?.sleepPreference != null && (
+        <SleepSettingsCard
+          deviceId={device.id}
+          state={state.data}
+          preference={status.sleepPreference}
+        />
+      )}
     </div>
   );
 }

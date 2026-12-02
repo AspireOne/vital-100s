@@ -34,6 +34,7 @@ from .models import (
     Setting,
     SignedIn,
     SignedOut,
+    SleepPreference,
 )
 from .vesync import (
     HISTORY_SAMPLE_SECONDS,
@@ -51,6 +52,9 @@ POLL_SECONDS = 60
 RESTORE_RETRY_SECONDS = 30
 REQUEST_TIMEOUT_SECONDS = 35
 SCHEDULE_LIST = TypeAdapter(list[Schedule])
+SLEEP_PREFERENCE_FIELDS = tuple(
+    field.serialization_alias or name for name, field in SleepPreference.model_fields.items()
+)
 
 # Status fields that commands change, keyed by the names `Change` and `AcceptedSettings` use.
 SETTING_FIELDS = {
@@ -59,6 +63,7 @@ SETTING_FIELDS = {
     "manualSpeedLevel": Setting.MANUAL_SPEED,
     "autoPreference.autoPreferenceType": Setting.AUTO_PROFILE,
     "autoPreference.roomSize": Setting.ROOM_SIZE_SQFT,
+    **{f"sleepPreference.{name}": Setting.SLEEP_PREFERENCE for name in SLEEP_PREFERENCE_FIELDS},
     "screenSwitch": Setting.DISPLAY,
     "lightDetectionSwitch": Setting.LIGHT_DETECTION,
     "childLockSwitch": Setting.CHILD_LOCK,
@@ -83,6 +88,18 @@ def _countdown(reading: Reading, name: str, measured_at: datetime) -> Countdown 
     if seconds is None:
         return None
     return Countdown(remaining_seconds=seconds, measured_at=measured_at)
+
+
+def sleep_preference(reading: Reading) -> SleepPreference | None:
+    value = reading.fields.get("sleepPreference")
+    if not isinstance(value, dict):
+        return None
+    try:
+        return SleepPreference.model_validate(
+            {name: value[name] for name in SLEEP_PREFERENCE_FIELDS if name in value}, strict=True
+        )
+    except ValidationError:
+        return None
 
 
 def purifier_status(reading: Reading, accepted: AcceptedSettings) -> PurifierStatus:
@@ -113,6 +130,7 @@ def purifier_status(reading: Reading, accepted: AcceptedSettings) -> PurifierSta
         child_lock=reading.switch("childLockSwitch"),
         auto_profile=AutoProfile(profile) if profile in AutoProfile else None,
         room_size_sqft=room_size if type(room_size) is int and room_size > 0 else None,
+        sleep_preference=sleep_preference(reading),
         # An accepted timer counts down from when VeSync accepted it.
         timer=_countdown(
             reading,
@@ -151,6 +169,7 @@ class Purifier:
 
     def state(self) -> DeviceState:
         reading = self.reading
+        pending = {SETTING_FIELDS[name]: at for name, at in self.accepted.pending().items()}
         return DeviceState(
             device=self.device,
             status=(
@@ -158,8 +177,7 @@ class Purifier:
             ),
             read_at=reading.at if reading else None,
             pending=[
-                PendingSetting(setting=SETTING_FIELDS[name], accepted_at=at)
-                for name, at in self.accepted.pending().items()
+                PendingSetting(setting=setting, accepted_at=at) for setting, at in pending.items()
             ],
             expired=self.expired,
             error=api_error(self.error) if self.error else None,
@@ -277,6 +295,21 @@ class PurifierService:
             ],
         )
 
+    async def set_sleep_preference(
+        self, device_id: str, preference: SleepPreference
+    ) -> DeviceState:
+        async def send(reading: Reading) -> Change:
+            if sleep_preference(reading) is None:
+                raise LevoitError(
+                    ErrorCode.SLEEP_PREFERENCE_UNAVAILABLE,
+                    "VeSync did not report usable Sleep mode settings for this purifier.",
+                )
+            return await self.cloud.set_sleep_preference(
+                device_id, preference.model_dump(mode="json")
+            )
+
+        return await self.command(device_id, send)
+
     async def firmware(self, device_id: str) -> Firmware:
         self._purifier(device_id)
         current, latest = await self._call(self.cloud.firmware(device_id))
@@ -374,7 +407,7 @@ class PurifierService:
         if expired:
             LOGGER.info("VeSync kept reporting previous settings past the grace period")
             purifier.expired = ExpiredSettings(
-                settings=[SETTING_FIELDS[name] for name in expired],
+                settings=list(dict.fromkeys(SETTING_FIELDS[name] for name in expired)),
                 at=reading.at,
             )
         purifier.reading, purifier.error = reading, None

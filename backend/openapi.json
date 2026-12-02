@@ -990,6 +990,126 @@
         }
       }
     },
+    "/api/devices/{deviceId}/sleep-preference": {
+      "put": {
+        "summary": "Set Sleep Preference",
+        "operationId": "set_sleep_preference",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "VeSync CID of the purifier."
+            },
+            "description": "VeSync CID of the purifier."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SleepPreference"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceState"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/devices/{deviceId}/light-detection": {
       "put": {
         "summary": "Set Light Detection",
@@ -2110,6 +2230,7 @@
           "device_not_found",
           "device_offline",
           "display_follows_light_detection",
+          "sleep_preference_unavailable",
           "timer_active",
           "timer_missing",
           "rate_limited",
@@ -2458,6 +2579,16 @@
             ],
             "description": "Room size used by Efficient Auto."
           },
+          "sleepPreference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SleepPreference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "timer": {
             "anyOf": [
               {
@@ -2542,6 +2673,7 @@
           "childLock",
           "autoProfile",
           "roomSizeSqft",
+          "sleepPreference",
           "timer",
           "efficientHighSpeed",
           "errorCode",
@@ -2715,6 +2847,7 @@
           "manualSpeed",
           "autoProfile",
           "roomSizeSqft",
+          "sleepPreference",
           "display",
           "lightDetection",
           "childLock",
@@ -2778,6 +2911,98 @@
         "type": "object",
         "required": [
           "status"
+        ]
+      },
+      "SleepPreference": {
+        "properties": {
+          "sleepPreferenceType": {
+            "type": "string",
+            "enum": [
+              "default",
+              "custom"
+            ]
+          },
+          "cleaningBeforeBedSwitch": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "cleaningBeforeBedSpeedLevel": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 0.0
+          },
+          "cleaningBeforeBedMinutes": {
+            "type": "integer",
+            "maximum": 239.0,
+            "minimum": 1.0
+          },
+          "whiteNoiseSleepAidSwitch": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "whiteNoiseSleepAidSpeedLevel": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 0.0
+          },
+          "whiteNoiseSleepAidMinutes": {
+            "type": "integer",
+            "maximum": 239.0,
+            "minimum": 1.0
+          },
+          "duringSleepSpeedLevel": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "description": "0 is minimum speed and 5 is Auto."
+          },
+          "duringSleepMinutes": {
+            "type": "integer",
+            "maximum": 719.0,
+            "minimum": 1.0
+          },
+          "afterWakeUpPowerSwitch": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "afterWakeUpWorkMode": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "auto",
+              "pet"
+            ]
+          },
+          "afterWakeUpFanSpeedLevel": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sleepPreferenceType",
+          "cleaningBeforeBedSwitch",
+          "cleaningBeforeBedSpeedLevel",
+          "cleaningBeforeBedMinutes",
+          "whiteNoiseSleepAidSwitch",
+          "whiteNoiseSleepAidSpeedLevel",
+          "whiteNoiseSleepAidMinutes",
+          "duringSleepSpeedLevel",
+          "duringSleepMinutes",
+          "afterWakeUpPowerSwitch",
+          "afterWakeUpWorkMode",
+          "afterWakeUpFanSpeedLevel"
         ]
       },
       "Switch": {

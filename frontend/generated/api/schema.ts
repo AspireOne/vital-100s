@@ -188,6 +188,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/{deviceId}/sleep-preference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Sleep Preference */
+        put: operations["set_sleep_preference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices/{deviceId}/light-detection": {
         parameters: {
             query?: never;
@@ -394,7 +411,7 @@ export interface components {
             roomSizeSqft: number;
         };
         /** @enum {string} */
-        ErrorCode: "signed_out" | "sign_in_rejected" | "device_not_found" | "device_offline" | "display_follows_light_detection" | "timer_active" | "timer_missing" | "rate_limited" | "vesync_rejected" | "vesync_unreachable" | "vesync_timeout" | "server_error";
+        ErrorCode: "signed_out" | "sign_in_rejected" | "device_not_found" | "device_offline" | "display_follows_light_detection" | "sleep_preference_unavailable" | "timer_active" | "timer_missing" | "rate_limited" | "vesync_rejected" | "vesync_unreachable" | "vesync_timeout" | "server_error";
         /** @description Accepted settings that VeSync still reported differently after the grace period. */
         ExpiredSettings: {
             settings: components["schemas"]["Setting"][];
@@ -476,6 +493,7 @@ export interface components {
             autoProfile: components["schemas"]["AutoProfile"] | null;
             /** @description Room size used by Efficient Auto. */
             roomSizeSqft: number | null;
+            sleepPreference: components["schemas"]["SleepPreference"] | null;
             /** @description Off timer. Zero seconds means no timer. */
             timer: components["schemas"]["Countdown"] | null;
             /** @description Initial high-speed phase of Efficient Auto. */
@@ -527,7 +545,7 @@ export interface components {
          * @description A setting that a command changes, as named in `PurifierStatus`.
          * @enum {string}
          */
-        Setting: "power" | "mode" | "manualSpeed" | "autoProfile" | "roomSizeSqft" | "display" | "lightDetection" | "childLock" | "timer" | "filterLifePercent";
+        Setting: "power" | "mode" | "manualSpeed" | "autoProfile" | "roomSizeSqft" | "sleepPreference" | "display" | "lightDetection" | "childLock" | "timer" | "filterLifePercent";
         SignInRequest: {
             email: string;
             password: string;
@@ -548,6 +566,26 @@ export interface components {
              * @enum {string}
              */
             status: "signed_out";
+        };
+        SleepPreference: {
+            /** @enum {string} */
+            sleepPreferenceType: "default" | "custom";
+            /** @enum {integer} */
+            cleaningBeforeBedSwitch: 0 | 1;
+            cleaningBeforeBedSpeedLevel: number;
+            cleaningBeforeBedMinutes: number;
+            /** @enum {integer} */
+            whiteNoiseSleepAidSwitch: 0 | 1;
+            whiteNoiseSleepAidSpeedLevel: number;
+            whiteNoiseSleepAidMinutes: number;
+            /** @description 0 is minimum speed and 5 is Auto. */
+            duringSleepSpeedLevel: number;
+            duringSleepMinutes: number;
+            /** @enum {integer} */
+            afterWakeUpPowerSwitch: 0 | 1;
+            /** @enum {string} */
+            afterWakeUpWorkMode: "manual" | "auto" | "pet";
+            afterWakeUpFanSpeedLevel: number;
         };
         Switch: {
             on: boolean;
@@ -1329,6 +1367,105 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Switch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_sleep_preference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description VeSync CID of the purifier. */
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SleepPreference"];
             };
         };
         responses: {

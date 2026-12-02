@@ -11,7 +11,7 @@ from levoit.models import DeviceState
 from levoit.openapi import OPENAPI_FILE, document
 from levoit.service import PurifierService
 
-from .fakes import DEVICE, PASSWORD, FakeCloud
+from .fakes import DEVICE, PASSWORD, FakeCloud, sleep_fields
 
 DEVICE_URL = f"/api/devices/{DEVICE.id}"
 SIGN_IN = {"email": "me@example.invalid", "password": PASSWORD, "countryCode": "CZ"}
@@ -168,6 +168,29 @@ def test_schedules_expose_disabled_entries_and_preserve_ve_sync_fields(signed_in
             "delLock": False,
         }
     ]
+
+
+def test_sleep_preference_updates_all_changed_fields_with_one_pending_setting(signed_in, cloud):
+    reported = sleep_fields()
+    cloud.fields["sleepPreference"] = {**reported, "unrecognizedField": 99}
+    updated = {**reported, "sleepPreferenceType": "custom", "duringSleepMinutes": 420}
+
+    response = signed_in.put(f"{DEVICE_URL}/sleep-preference", json=updated)
+
+    assert response.status_code == 200
+    assert cloud.sent == [("setSleepPreference", updated)]
+    state = response.json()
+    assert state["status"]["sleepPreference"] == updated
+    assert state["raw"]["sleepPreference"] == {**reported, "unrecognizedField": 99}
+    assert [entry["setting"] for entry in state["pending"]] == ["sleepPreference"]
+
+
+def test_sleep_preference_cannot_be_written_when_the_purifier_omits_it(signed_in, cloud):
+    response = signed_in.put(f"{DEVICE_URL}/sleep-preference", json=sleep_fields())
+
+    assert response.status_code == 409
+    assert response.json()["code"] == ErrorCode.SLEEP_PREFERENCE_UNAVAILABLE
+    assert cloud.sent == []
 
 
 def test_events_start_with_the_current_state(signed_in):

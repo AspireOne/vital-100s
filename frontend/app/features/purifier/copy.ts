@@ -22,7 +22,8 @@ export const MODES: Record<
   },
   sleep: {
     label: "Sleep",
-    description: "Runs quietly. Its details are set in the VeSync app.",
+    description:
+      "Runs quietly. Sleep settings let you customize the fan before, during and after sleep.",
     dimmedByLightDetection: false,
   },
   pet: {
@@ -82,6 +83,7 @@ export const SETTING_NAMES: Record<Setting, string> = {
   manualSpeed: "manual speed",
   autoProfile: "Auto profile",
   roomSizeSqft: "room size",
+  sleepPreference: "Sleep settings",
   display: "display lights",
   lightDetection: "light detection",
   childLock: "panel lock",

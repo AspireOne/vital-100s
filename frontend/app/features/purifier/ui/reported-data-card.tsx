@@ -19,6 +19,20 @@ type Group = { title: string; rows: Row[] };
 
 const SPEED_SCALE = "The four steps are 1 low, 2 medium, 3 high and 4 turbo.";
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+const SLEEP_FIELDS = [
+  ["sleepPreferenceType", "Profile", "Default or custom Sleep mode."],
+  ["cleaningBeforeBedSwitch", "Cleaning before bed", "1 enables this stage, and 0 disables it."],
+  ["cleaningBeforeBedSpeedLevel", "Cleaning speed", "0 is minimum speed. " + SPEED_SCALE],
+  ["cleaningBeforeBedMinutes", "Cleaning duration", "Minutes of cleaning before bed."],
+  ["whiteNoiseSleepAidSwitch", "White-noise sleep aid", "1 enables this stage, and 0 disables it."],
+  ["whiteNoiseSleepAidSpeedLevel", "White-noise speed", "0 is minimum speed. " + SPEED_SCALE],
+  ["whiteNoiseSleepAidMinutes", "White-noise duration", "Minutes of white-noise fan operation."],
+  ["duringSleepSpeedLevel", "Sleep speed", "0 is minimum speed, and 5 is Auto. " + SPEED_SCALE],
+  ["duringSleepMinutes", "Sleep duration", "Minutes in the sleep stage."],
+  ["afterWakeUpPowerSwitch", "Wake power", "1 keeps the purifier on, and 0 puts it in standby."],
+  ["afterWakeUpWorkMode", "Wake mode", "Operating mode after waking if the purifier stays on."],
+  ["afterWakeUpFanSpeedLevel", "Wake speed", "Used when the wake mode is Manual. " + SPEED_SCALE],
+] as const;
 
 /**
  * Every field of the device state, by its API name. Values stay as reported; an
@@ -149,6 +163,18 @@ function groups(state: DeviceState, now: number): Group[] {
       { title: "Readings", rows: readings(status, now) },
       { title: "Settings", rows: settings(status, now) },
     );
+    const preference = status.sleepPreference;
+    if (preference != null) {
+      result.push({
+        title: "Sleep settings",
+        rows: SLEEP_FIELDS.map(([key, label, description]) => ({
+          field: `sleepPreference.${key}`,
+          label,
+          value: String(preference[key]),
+          description,
+        })),
+      });
+    }
   }
   return result;
 }

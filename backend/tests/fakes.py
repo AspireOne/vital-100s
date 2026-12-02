@@ -8,6 +8,24 @@ DEVICE = Device("cid-1", "Bedroom", "LAP-V102S-WEU")
 PASSWORD = "correct-password"
 
 
+# TODO: Mock
+def sleep_fields() -> dict[str, int | str]:
+    return {
+        "sleepPreferenceType": "default",
+        "cleaningBeforeBedSwitch": 1,
+        "cleaningBeforeBedSpeedLevel": 2,
+        "cleaningBeforeBedMinutes": 15,
+        "whiteNoiseSleepAidSwitch": 0,
+        "whiteNoiseSleepAidSpeedLevel": 1,
+        "whiteNoiseSleepAidMinutes": 30,
+        "duringSleepSpeedLevel": 5,
+        "duringSleepMinutes": 480,
+        "afterWakeUpPowerSwitch": 1,
+        "afterWakeUpWorkMode": "auto",
+        "afterWakeUpFanSpeedLevel": 1,
+    }
+
+
 def status_fields() -> dict:
     return {
         "powerSwitch": 1,

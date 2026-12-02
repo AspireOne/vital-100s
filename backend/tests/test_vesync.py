@@ -10,6 +10,8 @@ from pyvesync.models.vesync_models import ResponseDeviceDetailsModel
 from levoit.errors import ErrorCode, LevoitError
 from levoit.vesync import PurifierCloud
 
+from .fakes import sleep_fields
+
 pytestmark = pytest.mark.anyio
 START = 1_767_225_600
 WEEK = 604_800
@@ -168,6 +170,15 @@ def transport(cloud: PurifierCloud):
 def sent(transport: AsyncMock) -> list[tuple[str, dict]]:
     payloads = [call.args[2].to_dict()["payload"] for call in transport.await_args_list]
     return [(payload["method"], payload["data"]) for payload in payloads]
+
+
+async def test_sleep_preference_sends_the_full_object_without_a_wrapper(cloud, transport):
+    transport.return_value = (reply(), 200)
+    data = sleep_fields()
+
+    await cloud.set_sleep_preference("purifier", data)
+
+    assert sent(transport) == [("setSleepPreference", data)]
 
 
 async def test_schedules_use_the_number_already_read_as_the_next_offset(cloud, transport):

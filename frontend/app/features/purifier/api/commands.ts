@@ -9,6 +9,7 @@ import type { components } from "@generated/api/schema";
 
 type FanMode = components["schemas"]["FanMode"];
 type AutoPreference = components["schemas"]["AutoPreferenceRequest"];
+type SleepPreference = components["schemas"]["SleepPreference"];
 
 const log = logger.withContext("API");
 
@@ -32,6 +33,9 @@ export const setManualSpeed = (deviceId: string, speed: number) =>
 
 export const setAutoPreference = (deviceId: string, body: AutoPreference) =>
   unwrap(apiClient.PUT("/api/devices/{deviceId}/auto-preference", { ...device(deviceId), body }));
+
+export const setSleepPreference = (deviceId: string, body: SleepPreference) =>
+  unwrap(apiClient.PUT("/api/devices/{deviceId}/sleep-preference", { ...device(deviceId), body }));
 
 export const setDisplay = (deviceId: string, on: boolean) =>
   unwrap(apiClient.PUT("/api/devices/{deviceId}/display", { ...device(deviceId), body: { on } }));

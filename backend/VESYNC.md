@@ -30,6 +30,7 @@ request and response schemas.
 | `PUT {device}/mode` | Manual, Auto, Sleep or Pet | `setPurifierMode`, or `setLevel` for Manual |
 | `PUT {device}/manual-speed` | Speed 1–4; switches to Manual | `setLevel` |
 | `PUT {device}/auto-preference` | Auto profile; room size for Efficient | `setAutoPreference` |
+| `PUT {device}/sleep-preference` | Default or Custom Sleep settings | `setSleepPreference` |
 | `PUT {device}/display` | Display lights | `setDisplay` |
 | `PUT {device}/light-detection` | Light detection | `setLightDetection` |
 | `PUT {device}/child-lock` | Panel lock | `setChildLock` |
@@ -48,7 +49,8 @@ request and response schemas.
 | --- | --- | --- |
 | `/globalPlatform/api/accountAuth/v1/authByPWDOrOTM` and `/user/api/accountManage/v1/loginByAuthorizeCode4Vesync` | Sign-in (through pyvesync) | Works |
 | `/cloud/v1/deviceManaged/devices` | Device list (through pyvesync) | Works |
-| `/cloud/v2/deviceManaged/getFirmwareUpdateInfoList` | Firmware versions (through pyvesync) | Works |
+| `/cloud/v2/deviceManaged/getFirmwareUpdateInfoList` | Firmware versions (through pyvesync) | Works. The dashboard limits firmware to version checks. |
+| `/cloud/v1/deviceManaged/deviceInfo` | Device details, including firmware component versions | Verified. [Sleep settings](#sleep-settings). |
 | `/cloud/v2/deviceManaged/getHistoricalAirQualityData` | 15-minute PM2.5 readings | Works; used |
 | `/cloud/v2/deviceManaged/getAirPurifierDailyData` | Daily PM2.5 and purifier runtime | Verified. [Deliberately skipped](#daily-air-quality-and-runtime). |
 
@@ -76,6 +78,7 @@ Device requests go to `/cloud/v2/deviceManaged/bypassV2` with a method name and 
 | `setLevel` | `{levelIdx: 0, manualSpeedLevel, levelType: "wind"}` | Works |
 | `setAutoPreference` | `{autoPreferenceType, roomSize}` | Works |
 | `setAutoPreference` | `{autoPreference, roomSize}` (pyvesync) | Rejected, code `-1` |
+| `setSleepPreference` | Full Sleep settings object | Found in the app. [Sleep settings](#sleep-settings). |
 | `setDisplay` | `{screenSwitch}` | Works while light detection is off |
 | `setLightDetection` | `{lightDetectionSwitch}` | Works |
 | `setChildLock` | `{childLockSwitch}` | Works |
@@ -101,16 +104,35 @@ and `repeat` (zero for once, bits 1–7 for Monday–Sunday). Each `startAct` en
 `type`, `num` and `act`. For channel `num: 0`, `powerSwitch` and `screenSwitch` use 0
 and 1, and `workMode` takes a mode string such as `"auto"`.
 
-The app's V3 schedule editor uses `addScheduleV3` and `updScheduleV3` with a schedule
-object and `delScheduleV3` with `{id}`. The app expects an ID back for all three.
+The app's V3 schedule editor uses `addScheduleV3` with a schedule object without an ID,
+`updScheduleV3` with the full object and its ID, and `delScheduleV3` with `{id}`.
+All three returned `{id}` when tested with a disabled temporary schedule.
 Other schedule types in the app include sunrise or sunset (`type: 1` with `sunEvt`),
-away (`2`), awake (`3`) and sleep (`4`). These and the write requests still need live
-verification on the Vital 100S.
+away (`2`), awake (`3`) and sleep (`4`). These need live verification on the Vital 100S.
+
+#### Sleep settings
+
+`setSleepPreference` takes the same object as `getPurifierStatus.sleepPreference`,
+without a `sleepPreference` wrapper. The app expects an acknowledgment without data.
+It sends the whole object even when changing only `sleepPreferenceType` (`default` or
+`custom`). Cleaning before bed and the white-noise sleep aid have separate switches,
+fan speeds and durations. Speed 0 is Minimum and 1–4 are the usual steps. During sleep,
+5 selects Auto. After waking, the purifier either goes to standby or runs in Manual,
+Auto or Pet mode. The app limits the preparation stages to 3 hours 59 minutes each
+and the sleep stage to 11 hours 59 minutes. Writes have been tested with a mock VeSync
+transport.
+
+The app shows Custom Sleep for the EU Vital 100S when both `mcuFw` is above `1.0.02`
+and `mainFw` is above `1.0.01`. It reads those versions at
+`result.deviceProp.firmwareInfos` from a flat `POST /cloud/v1/deviceManaged/deviceInfo`
+with `method: "deviceInfo"`, `cid` and `subDeviceNo: 0`. The tested device reports
+`mcuFw` `1.0.05` and `mainFw` `2.0.00`. The dashboard uses the presence of a usable
+`sleepPreference` in status to offer the controls.
 
 ### Status fields
 
 `getPurifierStatus` on firmware 2.0.00 reports these fields. The backend maps each to a
-`PurifierStatus` field, except `sleepPreference`, which appears only in `DeviceState.raw`.
+`PurifierStatus` field.
 
 | Status field | `PurifierStatus` field |
 | --- | --- |
@@ -132,7 +154,7 @@ verification on the Vital 100S.
 | `efficientModeTimeRemain` | `efficientHighSpeed` |
 | `errorCode` | `errorCode` |
 | `scheduleCount` | `scheduleCount` |
-| `sleepPreference` | Raw only: cleaning before bed, white-noise sleep aid, speed and duration during sleep, and power, mode and speed after waking |
+| `sleepPreference` | `sleepPreference` |
 
 `PurifierStatus` also has `pm1`, `pm10`, `airQualityPercent`, `filterCoverOpen` and
 `fanRotateAngle` for firmware that reports `PM1`, `PM10`, `AQPercent`, `filterOpenState`
@@ -169,7 +191,5 @@ and `fanRotateAngle`. Firmware 2.0.00 reports none of them.
 | Capability | Known so far | Needed |
 | --- | --- | --- |
 | Schedule editing | [V3 schedule contracts](#schedules) identified. The dashboard lists saved schedules. | Implement and verify the schedule editor. |
-| Sleep mode settings | Read from `sleepPreference`, shown only in `raw`. | The write request from the app; then typed fields and an endpoint. |
-| Firmware installation | Only the version check is available. | The app's update request. Installing remotely may be unwise. |
 | Device setup and management | Wi-Fi pairing, renaming, sharing and removal happen in the app. | Not planned. |
 | Other app features | Not inventoried. | Decompiling the app. |
