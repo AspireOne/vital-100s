@@ -22,12 +22,23 @@ export function meta() {
   return [{ title: "Levoit" }];
 }
 
+export function links() {
+  return [
+    { rel: "manifest", href: "/manifest.webmanifest" },
+    { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+    { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+  ];
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        {/* The page background of each theme, so the browser and status bars blend in. */}
+        <meta name="theme-color" content="#f3f5f2" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#101916" media="(prefers-color-scheme: dark)" />
         <Meta />
         <Links />
       </head>

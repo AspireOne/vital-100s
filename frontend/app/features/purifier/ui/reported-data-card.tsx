@@ -1,102 +1,203 @@
-import { AIR_QUALITY_LEVELS } from "@/features/purifier/copy";
+import {
+  AIR_QUALITY_LEVELS,
+  AUTO_PROFILES,
+  MODES,
+  SETTING_NAMES,
+  SPEEDS,
+} from "@/features/purifier/copy";
 import { formatDuration } from "@/shared/format";
 import { useNow } from "@/shared/hooks/use-now";
 import { Section } from "@/shared/ui/section";
 
 import type { DeviceState, PurifierStatus } from "@/features/purifier/api/device-state";
-import type { Device } from "@/features/purifier/device-context";
+import type { components } from "@generated/api/schema";
 
-type Row = { label: string; value: string; description: string };
+type Countdown = components["schemas"]["Countdown"];
+type Row = { field: string; label: string; value: string; description: string };
+type Group = { title: string; rows: Row[] };
 
 const SPEED_SCALE = "The four steps are 1 low, 2 medium, 3 high and 4 turbo.";
+const SQFT_PER_SQM = 10.763_910_4;
+const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
-/** Every reading, with its raw value where an interpretation could hide it. */
-export function ReportedDataCard({ device, state }: { device: Device; state: DeviceState }) {
-  const efficient = state.status?.efficientHighSpeed;
-  const counting = efficient != null && efficient.remainingSeconds > 0;
+/**
+ * Every field of the device state, by its API name. Values stay as reported; an
+ * interpretation, where one helps, follows the raw value.
+ */
+export function ReportedDataCard({ state }: { state: DeviceState }) {
+  const status = state.status;
+  const counting = [status?.timer, status?.efficientHighSpeed].some(
+    (countdown) => countdown != null && countdown.remainingSeconds > 0,
+  );
   const now = useNow(1000, counting);
 
   return (
-    <Section title="Reported data">
-      <dl className="flex flex-col divide-y divide-base-300">
-        {rows(device, state.status, now).map((row) => (
-          <div
-            key={row.label}
-            className="grid gap-x-4 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[1fr_auto]"
-          >
-            <dt className="font-medium">{row.label}</dt>
-            <dd className="tabular-nums sm:row-span-2 sm:text-right">{row.value}</dd>
-            <dd className="text-sm text-base-content/60">{row.description}</dd>
-          </div>
-        ))}
-      </dl>
+    <Section title="All data">
+      <p className="text-sm text-base-content/70">
+        The status includes changes VeSync accepted but does not report yet. The VeSync status
+        response below shows what VeSync itself reports.
+      </p>
+      {groups(state, now).map((group) => (
+        <div key={group.title} className="flex flex-col gap-1">
+          <h3 className="text-sm font-semibold text-base-content/70">{group.title}</h3>
+          <dl className="flex flex-col divide-y divide-base-300">
+            {group.rows.map((row) => (
+              <div key={row.field} className="grid gap-x-4 py-2 sm:grid-cols-[1fr_auto]">
+                <dt className="font-medium">
+                  {row.label}{" "}
+                  <code className="text-xs font-normal text-base-content/50">{row.field}</code>
+                </dt>
+                <dd className="break-words tabular-nums sm:row-span-2 sm:max-w-64 sm:text-right">
+                  {row.value}
+                </dd>
+                <dd className="text-sm text-base-content/60">{row.description}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
     </Section>
   );
 }
 
-function rows(device: Device, status: PurifierStatus | null, now: number): Row[] {
-  const modelRow: Row = {
-    label: "Model",
-    value: device.model,
-    description: "VeSync model code, including the regional suffix.",
-  };
-  if (status == null) return [modelRow];
+function groups(state: DeviceState, now: number): Group[] {
+  const { device, status } = state;
+  const result: Group[] = [
+    {
+      title: "Device",
+      rows: [
+        {
+          field: "device.name",
+          label: "Name",
+          value: device.name,
+          description: "Name set in the VeSync app.",
+        },
+        {
+          field: "device.model",
+          label: "Model",
+          value: device.model,
+          description: "VeSync model code, including the regional suffix.",
+        },
+        {
+          field: "device.id",
+          label: "CID",
+          value: device.id,
+          description: "VeSync's identifier of this purifier.",
+        },
+      ],
+    },
+    {
+      title: "Status read",
+      rows: [
+        {
+          field: "readAt",
+          label: "Read at",
+          value: state.readAt == null ? "not yet" : timeFormat.format(new Date(state.readAt)),
+          description: "When the server received the latest status from VeSync.",
+        },
+        {
+          field: "pending",
+          label: "Not reported yet",
+          value:
+            state.pending.length === 0
+              ? "none"
+              : state.pending
+                  .map(
+                    (pending) =>
+                      `${SETTING_NAMES[pending.setting]} (${timeFormat.format(new Date(pending.acceptedAt))})`,
+                  )
+                  .join(", "),
+          description:
+            "Changes VeSync accepted at the given time that its status does not show yet.",
+        },
+        {
+          field: "expired",
+          label: "Never reported",
+          value:
+            state.expired == null
+              ? "none"
+              : `${state.expired.settings.map((setting) => SETTING_NAMES[setting]).join(", ")} (${timeFormat.format(new Date(state.expired.at))})`,
+          description:
+            "Accepted changes VeSync still reported differently when the server stopped waiting.",
+        },
+        {
+          field: "error",
+          label: "Read error",
+          value: state.error == null ? "none" : `${state.error.code}: ${state.error.message}`,
+          description: "Why the latest status read failed, if it did.",
+        },
+      ],
+    },
+  ];
+  if (status != null) {
+    result.push(
+      { title: "Readings", rows: readings(status, now) },
+      { title: "Settings", rows: settings(status, now) },
+    );
+  }
+  return result;
+}
 
+function readings(status: PurifierStatus, now: number): Row[] {
   const level =
     status.airQualityLevel == null ? null : AIR_QUALITY_LEVELS[status.airQualityLevel - 1];
-  const efficient = status.efficientHighSpeed;
-  const optional: Row[] = [
-    { label: "PM1", value: unit(status.pm1, "µg/m³"), description: "Particles up to 1 µm." },
-    { label: "PM10", value: unit(status.pm10, "µg/m³"), description: "Particles up to 10 µm." },
-    {
-      label: "Air quality percentage",
-      value: unit(status.airQualityPercent, "%"),
-      description: "Reported by some firmware.",
-    },
-    {
-      label: "Filter cover",
-      value: status.filterCoverOpen == null ? "–" : status.filterCoverOpen ? "Open" : "Closed",
-      description: "Reported by some firmware.",
-    },
-    {
-      label: "Fan angle",
-      value: status.fanRotateAngle == null ? "–" : String(status.fanRotateAngle),
-      description: "Reported by some firmware.",
-    },
-  ].filter((row) => row.value !== "–");
-
+  const fan = SPEEDS.find((step) => step.value === status.fanSpeed);
   return [
-    modelRow,
     {
+      field: "pm25",
       label: "PM2.5",
       value: unit(status.pm25, "µg/m³"),
       description:
         "Fine particles. WHO guidelines: 15 µg/m³ over 24 hours, 5 µg/m³ over a year. U.S. EPA 24-hour ranges: 0–9 good, 9.1–35.4 moderate, 35.5 and above unhealthy for sensitive groups or worse.",
     },
     {
+      field: "pm1",
+      label: "PM1",
+      value: unit(status.pm1, "µg/m³"),
+      description: "Particles up to 1 µm. Firmware 2.0.00 does not report it.",
+    },
+    {
+      field: "pm10",
+      label: "PM10",
+      value: unit(status.pm10, "µg/m³"),
+      description: "Particles up to 10 µm. Firmware 2.0.00 does not report it.",
+    },
+    {
+      field: "airQualityLevel",
       label: "Air quality level",
       value:
         status.airQualityLevel == null
           ? "–"
-          : `${status.airQualityLevel} of ${AIR_QUALITY_LEVELS.length}${level == null ? "" : ` · ${level.label}`}`,
-      description: "Levoit’s own indicator, from 1 (very good).",
+          : `${status.airQualityLevel}${level == null ? "" : ` · ${level.label}`}`,
+      description: `Levoit's own indicator, from 1 (very good) to ${AIR_QUALITY_LEVELS.length}.`,
     },
     {
-      label: "Saved manual speed",
-      value: status.manualSpeed == null ? "–" : String(status.manualSpeed),
-      description: `The speed Manual mode runs at. ${SPEED_SCALE}`,
+      field: "airQualityPercent",
+      label: "Air quality percentage",
+      value: unit(status.airQualityPercent, "%"),
+      description: "Firmware 2.0.00 does not report it.",
     },
     {
+      field: "fanSpeed",
       label: "Fan speed",
-      value: status.fanSpeed == null ? "–" : String(status.fanSpeed),
+      value:
+        status.fanSpeed == null ? "–" : `${status.fanSpeed}${fan == null ? "" : ` · ${fan.name}`}`,
       description: `The speed the fan reports. ${SPEED_SCALE} Standby and automatic modes can report other values.`,
     },
     {
-      label: "Display lit now",
+      field: "filterLifePercent",
+      label: "Filter life",
+      value: unit(status.filterLifePercent, "%"),
+      description: "Remaining filter life, estimated by VeSync.",
+    },
+    {
+      field: "displayLit",
+      label: "Display lit",
       value: yesNo(status.displayLit),
       description: "Whether the panel is lit right now, as opposed to the display setting.",
     },
     {
+      field: "ambientLight",
       label: "Light sensor",
       value:
         status.ambientLight == null
@@ -105,17 +206,14 @@ function rows(device: Device, status: PurifierStatus | null, now: number): Row[]
       description: "0 means no light detected and 1 means light. Other values are undocumented.",
     },
     {
+      field: "efficientHighSpeed",
       label: "Efficient high-speed time left",
-      value:
-        efficient == null
-          ? "–"
-          : formatDuration(
-              efficient.remainingSeconds - (now - new Date(efficient.measuredAt).getTime()) / 1000,
-            ),
+      value: countdown(status.efficientHighSpeed, now),
       description:
         "Efficient Auto first runs at high speed for a time based on the room size, then follows the air quality.",
     },
     {
+      field: "errorCode",
       label: "Device error code",
       value:
         status.errorCode == null
@@ -125,12 +223,96 @@ function rows(device: Device, status: PurifierStatus | null, now: number): Row[]
         "A hardware issue, such as a dust sensor fault, sets an error. The codes are undocumented for this model.",
     },
     {
+      field: "filterCoverOpen",
+      label: "Filter cover open",
+      value: yesNo(status.filterCoverOpen),
+      description: "Firmware 2.0.00 does not report it.",
+    },
+    {
+      field: "fanRotateAngle",
+      label: "Fan angle",
+      value: status.fanRotateAngle == null ? "–" : String(status.fanRotateAngle),
+      description: "Firmware 2.0.00 does not report it.",
+    },
+  ];
+}
+
+function settings(status: PurifierStatus, now: number): Row[] {
+  return [
+    {
+      field: "power",
+      label: "Power",
+      value: status.power ? "On" : "Standby",
+      description: "On, or standby.",
+    },
+    {
+      field: "mode",
+      label: "Mode",
+      value: status.mode == null ? "–" : `${status.mode} · ${MODES[status.mode].label}`,
+      description: "Fan mode.",
+    },
+    {
+      field: "manualSpeed",
+      label: "Manual speed",
+      value: status.manualSpeed == null ? "–" : String(status.manualSpeed),
+      description: `The speed Manual mode runs at, kept while other modes run. ${SPEED_SCALE}`,
+    },
+    {
+      field: "autoProfile",
+      label: "Auto profile",
+      value:
+        status.autoProfile == null
+          ? "–"
+          : `${status.autoProfile} · ${AUTO_PROFILES[status.autoProfile].label}`,
+      description: "How Auto mode follows the air quality.",
+    },
+    {
+      field: "roomSizeSqft",
+      label: "Room size",
+      value:
+        status.roomSizeSqft == null
+          ? "–"
+          : `${status.roomSizeSqft} ft² · ${(status.roomSizeSqft / SQFT_PER_SQM).toFixed(1)} m²`,
+      description: "Used by Efficient Auto only. VeSync stores square feet.",
+    },
+    {
+      field: "display",
+      label: "Display lights",
+      value: onOff(status.display),
+      description: "The display setting.",
+    },
+    {
+      field: "lightDetection",
+      label: "Light detection",
+      value: onOff(status.lightDetection),
+      description: "Lets room light control the panel.",
+    },
+    {
+      field: "childLock",
+      label: "Panel lock",
+      value: onOff(status.childLock),
+      description: "Locks the purifier's buttons.",
+    },
+    {
+      field: "timer",
+      label: "Off timer",
+      value: countdown(status.timer, now),
+      description: "Time until standby. 0:00:00 means no timer.",
+    },
+    {
+      field: "scheduleCount",
       label: "Saved schedules",
       value: status.scheduleCount == null ? "–" : String(status.scheduleCount),
       description: "Schedules stored by VeSync. Manage them in the VeSync app.",
     },
-    ...optional,
   ];
+}
+
+/** Time left now, then the raw seconds and when VeSync measured them. */
+function countdown(value: Countdown | null, now: number) {
+  if (value == null) return "–";
+  const left = value.remainingSeconds - (now - new Date(value.measuredAt).getTime()) / 1000;
+  return `${formatDuration(value.remainingSeconds > 0 ? left : 0)} (${value.remainingSeconds} s at ${timeFormat.format(new Date(value.measuredAt))})`;
 }
 
 function unit(value: number | null, suffix: string) {
@@ -139,4 +321,8 @@ function unit(value: number | null, suffix: string) {
 
 function yesNo(value: boolean | null) {
   return value == null ? "–" : value ? "Yes" : "No";
+}
+
+function onOff(value: boolean | null) {
+  return value == null ? "–" : value ? "On" : "Off";
 }

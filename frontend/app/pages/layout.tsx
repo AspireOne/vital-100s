@@ -7,6 +7,7 @@ import { type Device, type DeviceContext } from "@/features/purifier/device-cont
 import { ConnectionStatus } from "@/features/purifier/ui/connection-status";
 import { sessionQueryOptions } from "@/features/session/api";
 import { SignInPage } from "@/features/session/sign-in-page";
+import { ErrorDetails } from "@/shared/ui/error-details";
 import { AppShell, type NavItem } from "@/shell/app-shell";
 
 import type { ReactNode } from "react";
@@ -25,10 +26,7 @@ export default function SessionLayout() {
   if (session.isError) {
     return (
       <CenteredMessage>
-        <p className="text-error">{session.error.message}</p>
-        <button type="button" className="btn btn-sm" onClick={() => void session.refetch()}>
-          Try again
-        </button>
+        <ErrorDetails error={session.error} onRetry={() => void session.refetch()} />
       </CenteredMessage>
     );
   }
@@ -41,7 +39,13 @@ export default function SessionLayout() {
       return (
         <CenteredMessage busy>
           <p>Resuming the saved VeSync session…</p>
-          {data.error != null && <p className="text-sm text-warning">{data.error.message}</p>}
+          {data.error != null && (
+            <p className="text-sm text-warning">
+              The last attempt failed: {data.error.message}{" "}
+              <span className="font-mono text-xs">({data.error.code})</span> The server keeps
+              trying.
+            </p>
+          )}
         </CenteredMessage>
       );
     case "signed_in": {
@@ -60,13 +64,13 @@ export default function SessionLayout() {
 }
 
 function DeviceLayout({ device }: { device: Device }) {
-  const stream = useDeviceEvents(device.id);
+  const events = useDeviceEvents(device.id);
   const context: DeviceContext = { device };
 
   return (
     <AppShell
       title={device.name}
-      status={<ConnectionStatus deviceId={device.id} stream={stream} />}
+      status={<ConnectionStatus deviceId={device.id} events={events} />}
       nav={NAV}
     >
       <Outlet context={context} />

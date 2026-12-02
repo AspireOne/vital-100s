@@ -1,5 +1,3 @@
-import { BsInfoCircle } from "react-icons/bs";
-
 import {
   setChildLock,
   setDisplay,
@@ -13,6 +11,7 @@ import {
   LIGHT_DETECTION_HELP,
 } from "@/features/purifier/copy";
 import { PendingMark } from "@/features/purifier/ui/pending-mark";
+import { InfoTip } from "@/shared/ui/info-tip";
 import { Section } from "@/shared/ui/section";
 import { Tooltip } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/utils";
@@ -110,11 +109,7 @@ function SwitchRow({
         <label htmlFor={id} className="font-medium">
           {label}
         </label>
-        <Tooltip content={help}>
-          <button type="button" className="text-base-content/50" aria-label={`About ${label}`}>
-            <BsInfoCircle className="size-3.5" />
-          </button>
-        </Tooltip>
+        <InfoTip label={label}>{help}</InfoTip>
         <PendingMark state={state} setting={setting} />
       </span>
       <span className="flex items-center gap-2">

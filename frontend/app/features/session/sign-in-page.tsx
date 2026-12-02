@@ -1,5 +1,6 @@
 import { useSignIn } from "@/features/session/api";
 import { formText } from "@/shared/form";
+import { ErrorDetails } from "@/shared/ui/error-details";
 
 /** VeSync accounts are regional. The backend expects an ISO 3166-1 alpha-2 code in capitals. */
 const COUNTRY_CODE_PATTERN = "[A-Za-z]{2}";
@@ -68,11 +69,7 @@ export function SignInPage() {
             required
           />
         </label>
-        {signIn.isError && (
-          <p role="alert" className="text-sm text-error">
-            {signIn.error.message}
-          </p>
-        )}
+        {signIn.isError && <ErrorDetails error={signIn.error} />}
         <button className="btn w-full btn-primary" type="submit" disabled={signIn.isPending}>
           {signIn.isPending && <span className="loading loading-sm loading-spinner" />}
           Sign in

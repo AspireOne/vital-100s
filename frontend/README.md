@@ -43,3 +43,13 @@ A Git hook fails while the committed types do not match the OpenAPI document.
 Call the API through `apiClient` wrapped in `unwrap()` from `app/shared/api/client.ts`.
 `unwrap` turns every failed request into an `ApiRequestError`, which is registered as the
 error type of all queries and mutations. Its message is safe to show to the user.
+
+## Installing as an app
+
+`public/manifest.webmanifest` makes the app installable. Browsers install it as a
+standalone app only from a secure origin: HTTPS, or `localhost`. Over a plain `http://`
+address the phone can only add a home-screen shortcut.
+
+The PNG icons are rendered from `public/icon.svg` and `public/icon-maskable.svg`. The
+maskable one keeps the mark inside the area Android may crop to a circle. Re-render the
+PNGs at the same sizes after changing either SVG.

@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 
 import { deviceStateQueryOptions, type DeviceState } from "@/features/purifier/api/device-state";
 import { apiClient, unwrap } from "@/shared/api/client";
 import { logger } from "@/shared/logger";
+import { showErrorToast } from "@/shared/ui/error-toast";
 
 import type { components } from "@generated/api/schema";
 
@@ -75,7 +75,7 @@ export function useDeviceCommand<TVariables = void>(
     },
     onError: (error) => {
       log.warn(`${action} failed`, error);
-      toast.error(`${action} failed`, { description: error.message });
+      showErrorToast(`${action} failed`, error);
     },
   });
 }

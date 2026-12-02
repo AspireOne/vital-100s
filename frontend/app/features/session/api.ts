@@ -45,3 +45,8 @@ export function useSignOut() {
     },
   });
 }
+
+export const healthQueryOptions = queryOptions({
+  queryKey: ["health"],
+  queryFn: ({ signal }) => unwrap(apiClient.GET("/api/health", { signal })),
+});

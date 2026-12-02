@@ -7,6 +7,7 @@ import { FanCard } from "@/features/purifier/ui/fan-card";
 import { OffTimerCard } from "@/features/purifier/ui/off-timer-card";
 import { PanelCard } from "@/features/purifier/ui/panel-card";
 import { StateNotices } from "@/features/purifier/ui/state-notices";
+import { ErrorDetails } from "@/shared/ui/error-details";
 
 export default function PurifierPage() {
   const device = useDevice();
@@ -15,7 +16,9 @@ export default function PurifierPage() {
   if (state.isPending) {
     return <span className="loading mx-auto mt-16 block loading-md loading-spinner" />;
   }
-  if (state.isError) return <p className="mt-16 text-center text-error">{state.error.message}</p>;
+  if (state.isError) {
+    return <ErrorDetails error={state.error} onRetry={() => void state.refetch()} />;
+  }
 
   const { status } = state.data;
   return (

@@ -91,3 +91,15 @@
     font-family: var(--font-sans);
   }
 }
+
+/* The PM2.5 history line: the theme green, stepped to pass the chart color checks (chroma,
+   lightness band and 3:1 contrast) against each theme's card surface. */
+:root {
+  --chart-pm25: #14845e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chart-pm25: #43a67f;
+  }
+}
