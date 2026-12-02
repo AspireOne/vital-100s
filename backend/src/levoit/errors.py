@@ -18,6 +18,7 @@ class ErrorCode(StrEnum):
     SIGN_IN_REJECTED = "sign_in_rejected"
     DEVICE_NOT_FOUND = "device_not_found"
     DEVICE_OFFLINE = "device_offline"
+    DISPLAY_FOLLOWS_LIGHT_DETECTION = "display_follows_light_detection"
     TIMER_ACTIVE = "timer_active"
     TIMER_MISSING = "timer_missing"
     RATE_LIMITED = "rate_limited"
@@ -31,6 +32,7 @@ HTTP_STATUS = {
     ErrorCode.SIGN_IN_REJECTED: HTTPStatus.UNAUTHORIZED,
     ErrorCode.DEVICE_NOT_FOUND: HTTPStatus.NOT_FOUND,
     ErrorCode.DEVICE_OFFLINE: HTTPStatus.SERVICE_UNAVAILABLE,
+    ErrorCode.DISPLAY_FOLLOWS_LIGHT_DETECTION: HTTPStatus.CONFLICT,
     ErrorCode.TIMER_ACTIVE: HTTPStatus.CONFLICT,
     ErrorCode.TIMER_MISSING: HTTPStatus.CONFLICT,
     ErrorCode.RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,

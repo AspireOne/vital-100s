@@ -989,6 +989,16 @@
             },
             "description": "Gateway Timeout"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1989,6 +1999,7 @@
           "sign_in_rejected",
           "device_not_found",
           "device_offline",
+          "display_follows_light_detection",
           "timer_active",
           "timer_missing",
           "rate_limited",

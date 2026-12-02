@@ -143,7 +143,9 @@ async def test_rejected_cloud_command_does_not_produce_an_accepted_setting(cloud
     assert error.value.code == ErrorCode.DEVICE_OFFLINE
 
 
-async def test_timer_is_cancelled_using_its_cloud_id(cloud):
+@pytest.fixture
+def transport(cloud: PurifierCloud):
+    """A real pyvesync purifier whose requests to VeSync are faked."""
     # TODO: Mock
     details = ResponseDeviceDetailsModel(
         deviceRegion="EU",
@@ -160,28 +162,76 @@ async def test_timer_is_cancelled_using_its_cloud_id(cloud):
     assert feature_map is not None
     cloud.devices["purifier"] = VeSyncAirBaseV2(details, cloud.client, feature_map)
     with patch.object(VeSync, "async_call_api", new_callable=AsyncMock) as transport:
-        transport.side_effect = [
-            (reply({"timers": [{"id": 27, "remain": 400, "total": 3600, "action": "off"}]}), 200),
-            (reply({}), 200),
-        ]
-        change = await cloud.cancel_timer("purifier")
+        yield transport
 
+
+def sent(transport: AsyncMock) -> list[tuple[str, dict]]:
     payloads = [call.args[2].to_dict()["payload"] for call in transport.await_args_list]
-    assert payloads[0]["method"] == "getTimer"
-    assert payloads[1]["method"] == "delTimerV2"
-    assert payloads[1]["data"] == {"id": 27, "subDeviceNo": 0}
-    assert change.fields == {"timerRemain": 0}
+    return [(payload["method"], payload["data"]) for payload in payloads]
 
 
-async def test_timer_is_not_started_over_an_existing_timer(cloud, device):
-    device.set_timer = AsyncMock(return_value=True)
-    device.call_bypassv2_api.return_value = reply({"timers": [{"id": 27, "remain": 60}]})
+async def test_timer_is_started_with_the_requests_the_firmware_accepts(cloud, transport):
+    transport.side_effect = [(reply({"timers": []}), 200), (reply({"id": 1}), 200)]
+
+    change = await cloud.set_timer("purifier", 2)
+
+    assert sent(transport) == [
+        ("getTimerV2", {}),
+        (
+            "addTimerV2",
+            {"startAct": [{"type": "powerSwitch", "num": 0, "act": 0}], "total": 7200},
+        ),
+    ]
+    assert change.fields == {"timerRemain": 7200}
+
+
+async def test_timer_is_not_started_over_an_existing_timer(cloud, transport):
+    transport.return_value = (reply({"timers": [{"id": 1, "remain": 60}]}), 200)
 
     with pytest.raises(LevoitError) as error:
         await cloud.set_timer("purifier", 1)
 
     assert error.value.code == ErrorCode.TIMER_ACTIVE
-    device.set_timer.assert_not_awaited()
+    assert [method for method, _ in sent(transport)] == ["getTimerV2"]
+
+
+async def test_timer_is_cancelled_using_its_cloud_id(cloud, transport):
+    transport.side_effect = [
+        (reply({"timers": [{"id": 27, "remain": 400, "total": 3600}]}), 200),
+        (reply({}), 200),
+    ]
+
+    change = await cloud.cancel_timer("purifier")
+
+    assert sent(transport) == [("getTimerV2", {}), ("delTimerV2", {"id": 27, "subDeviceNo": 0})]
+    assert change.fields == {"timerRemain": 0}
+
+
+async def test_missing_timer_is_not_cancelled(cloud, transport):
+    transport.return_value = (reply({"timers": []}), 200)
+
+    with pytest.raises(LevoitError) as error:
+        await cloud.cancel_timer("purifier")
+
+    assert error.value.code == ErrorCode.TIMER_MISSING
+
+
+async def test_display_rejected_under_light_detection_is_explained(cloud, transport):
+    transport.return_value = (reply(code=11017000), 200)
+
+    with pytest.raises(LevoitError) as error:
+        await cloud.set_display("purifier", False)
+
+    assert error.value.code == ErrorCode.DISPLAY_FOLLOWS_LIGHT_DETECTION
+
+
+async def test_other_rejections_keep_the_vesync_code(cloud, transport):
+    transport.return_value = (reply(code=11000000), 200)
+
+    with pytest.raises(LevoitError, match="11000000") as error:
+        await cloud.set_display("purifier", False)
+
+    assert error.value.code == ErrorCode.VESYNC_REJECTED
 
 
 @pytest.fixture

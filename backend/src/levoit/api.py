@@ -160,7 +160,7 @@ async def set_auto_preference(
     )
 
 
-@devices.put("/display")
+@devices.put("/display", responses=error_responses(ErrorCode.DISPLAY_FOLLOWS_LIGHT_DETECTION))
 async def set_display(device_id: DeviceId, body: Switch, service: Service) -> DeviceState:
     return await service.command(
         device_id,

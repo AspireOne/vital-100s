@@ -7,7 +7,7 @@ from pathlib import Path
 ENV_PREFIX = "LEVOIT_"
 DEFAULT_DATA_DIR = ".data"
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8000
+DEFAULT_PORT = 8765
 # VeSync uses the time zone for timers and history requests.
 DEFAULT_TIME_ZONE = "Europe/Prague"
 TOKEN_FILE_NAME = "vesync-session.json"

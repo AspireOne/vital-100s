@@ -27,11 +27,22 @@ HISTORY_REQUEST_SECONDS = 7 * 24 * SECONDS_PER_HOUR
 HISTORY_METHOD = "getHistoricalAirQualityData"
 HISTORY_ENDPOINT = f"/cloud/v2/deviceManaged/{HISTORY_METHOD}"
 DEVICE_OFFLINE_CODE = -11300030
+# Also returned for setDisplay while light detection controls the panel.
+NOT_SUPPORTED_CODE = "11017000"
 TOKEN_FILE_MODE = 0o600
 
 
 def rejected(message: str) -> LevoitError:
     return LevoitError(ErrorCode.VESYNC_REJECTED, message)
+
+
+class RejectedRequest(LevoitError):
+    """VeSync answered a device request with an error code."""
+
+    def __init__(self, vesync_code: str) -> None:
+        detail = f" ({vesync_code})" if vesync_code.lstrip("-").isdecimal() else ""
+        super().__init__(ErrorCode.VESYNC_REJECTED, f"VeSync rejected the request{detail}.")
+        self.vesync_code = vesync_code
 
 
 @dataclass(frozen=True)
@@ -87,8 +98,7 @@ def bypass_result(response: dict | None) -> object:
         if code == str(DEVICE_OFFLINE_CODE):
             raise LevoitError(ErrorCode.DEVICE_OFFLINE, "VeSync says the purifier is offline.")
         if code != "0":
-            detail = f" ({code})" if code.lstrip("-").isdecimal() else ""
-            raise rejected(f"VeSync rejected the request{detail}.")
+            raise RejectedRequest(code)
         envelope = envelope.get("result")
     return envelope
 
@@ -333,12 +343,22 @@ class PurifierCloud:
         )
 
     async def set_display(self, device_id: str, on: bool) -> Change:
-        return await self._write(
-            device_id,
-            "setDisplay",
-            {"screenSwitch": int(on)},
-            {"screenSwitch": int(on)},
-        )
+        try:
+            return await self._write(
+                device_id,
+                "setDisplay",
+                {"screenSwitch": int(on)},
+                {"screenSwitch": int(on)},
+            )
+        except RejectedRequest as error:
+            if error.vesync_code != NOT_SUPPORTED_CODE:
+                raise
+            # The purifier can take several seconds to apply a light detection change.
+            raise LevoitError(
+                ErrorCode.DISPLAY_FOLLOWS_LIGHT_DETECTION,
+                "Light detection controls the display. Turn it off, then try again in a few "
+                "seconds.",
+            ) from error
 
     async def set_light_detection(self, device_id: str, on: bool) -> Change:
         return await self._write(
@@ -356,35 +376,42 @@ class PurifierCloud:
             {"childLockSwitch": int(on)},
         )
 
+    async def _timers(self, device: VeSyncAirBaseV2) -> list[dict]:
+        # The status reports remaining time only; the timer list also has IDs.
+        result = bypass_result(await device.call_bypassv2_api("getTimerV2", {}))
+        timers = result.get("timers") if isinstance(result, dict) else None
+        if not isinstance(timers, list):
+            raise rejected("VeSync did not return a usable timer list.")
+        return timers
+
+    # Firmware 2.0.00 rejects pyvesync's timer requests for this model (getTimer, and
+    # addTimerV2 with tmgEvt), but accepts the V2 requests below.
     async def set_timer(self, device_id: str, hours: int) -> Change:
         if not 1 <= hours <= MAX_TIMER_HOURS:
             raise ValueError(f"Unsupported timer duration {hours!r}")
-        # The dedicated timer list carries IDs for cloud-set timers.
-        device = self._device(device_id)
-        timer_list = bypass_result(await device.call_bypassv2_api("getTimer"))
-        if not isinstance(timer_list, dict):
-            raise rejected("VeSync did not return a usable timer list.")
-        if timer_list.get("timers"):
+        if await self._timers(self._device(device_id)):
             raise LevoitError(ErrorCode.TIMER_ACTIVE, "VeSync already has an active timer.")
-        LOGGER.info("Starting the purifier timer")
         seconds = hours * SECONDS_PER_HOUR
-        if not await device.set_timer(seconds):
-            raise rejected("VeSync could not start the timer.")
-        return Change({"timerRemain": seconds})
+        power_off = {"type": "powerSwitch", "num": 0, "act": 0}
+        return await self._write(
+            device_id,
+            "addTimerV2",
+            {"startAct": [power_off], "total": seconds},
+            {"timerRemain": seconds},
+        )
 
     async def cancel_timer(self, device_id: str) -> Change:
-        # The status response has remaining time but no timer ID.
         device = self._device(device_id)
-        timer = await device.get_timer()
-        if timer is None or timer.id is None:
+        timers = await self._timers(device)
+        timer_id = timers[0].get("id") if timers and isinstance(timers[0], dict) else None
+        if type(timer_id) is not int:
             raise LevoitError(
                 ErrorCode.TIMER_MISSING,
                 "VeSync did not list a timer to cancel. Refresh the purifier.",
             )
-        LOGGER.info("Cancelling the purifier timer")
-        if not await device.clear_timer():
-            raise rejected("VeSync could not cancel the timer.")
-        return Change({"timerRemain": 0})
+        return await self._write(
+            device_id, "delTimerV2", {"id": timer_id, "subDeviceNo": 0}, {"timerRemain": 0}
+        )
 
     async def reset_filter(self, device_id: str) -> Change:
         return await self._write(device_id, "resetFilter", {}, {"filterLifePercent": 100})
