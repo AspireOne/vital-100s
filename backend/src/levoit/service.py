@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import TypeAdapter, ValidationError
+
 from .accepted import AcceptedSettings
 from .errors import ErrorCode, LevoitError, classify, described
 from .models import (
@@ -27,6 +29,7 @@ from .models import (
     PendingSetting,
     Pm25Sample,
     PurifierStatus,
+    Schedule,
     Session,
     Setting,
     SignedIn,
@@ -47,6 +50,7 @@ LOGGER = logging.getLogger(__name__)
 POLL_SECONDS = 60
 RESTORE_RETRY_SECONDS = 30
 REQUEST_TIMEOUT_SECONDS = 35
+SCHEDULE_LIST = TypeAdapter(list[Schedule])
 
 # Status fields that commands change, keyed by the names `Change` and `AcceptedSettings` use.
 SETTING_FIELDS = {
@@ -277,6 +281,19 @@ class PurifierService:
         self._purifier(device_id)
         current, latest = await self._call(self.cloud.firmware(device_id))
         return Firmware(current=current, latest=latest)
+
+    async def schedules(self, device_id: str) -> list[Schedule]:
+        self._purifier(device_id)
+        rows = await self._call(self.cloud.schedules(device_id))
+        try:
+            return SCHEDULE_LIST.validate_python(rows, strict=True)
+        except ValidationError as error:
+            LOGGER.warning(
+                "VeSync returned invalid schedules (%d validation errors)", error.error_count()
+            )
+            raise LevoitError(
+                ErrorCode.VESYNC_REJECTED, "VeSync returned a schedule in an unexpected format."
+            ) from error
 
     async def watch(self, device_id: str) -> AsyncGenerator[DeviceState]:
         """Yield the purifier's state now and after every change, until sign-out."""

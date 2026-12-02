@@ -153,6 +153,23 @@ def test_firmware(signed_in):
     }
 
 
+def test_schedules_expose_disabled_entries_and_preserve_ve_sync_fields(signed_in):
+    response = signed_in.get(f"{DEVICE_URL}/schedules")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "id": 1,
+            "enabled": False,
+            "type": 0,
+            "repeat": 62,
+            "tmgEvt": {"clkSec": 3600},
+            "startAct": [{"type": "powerSwitch", "num": 0, "act": 0}],
+            "delLock": False,
+        }
+    ]
+
+
 def test_events_start_with_the_current_state(signed_in):
     with signed_in.stream("GET", f"{DEVICE_URL}/events") as response:
         assert response.headers["content-type"].startswith("text/event-stream")

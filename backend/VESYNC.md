@@ -6,8 +6,8 @@ what is still missing.
 > [!NOTE]
 > This list is incomplete. It comes from pyvesync, from requests probed against a
 > `LAP-V102S-WEU` on firmware 2.0.00 and VeSync's EU service (November–December 2026),
-> and from the purifier's status response. A complete list needs the official Android
-> app to be decompiled, and the request names and payloads it uses to be probed.
+> the purifier's status response, and the official Android app (VeSync 6.0.20, build
+> 800). The app review and live verification are still in progress.
 > Probe read requests first: a write request with a guessed name or payload can change
 > the purifier's settings.
 
@@ -35,6 +35,7 @@ request and response schemas.
 | `PUT {device}/child-lock` | Panel lock | `setChildLock` |
 | `POST {device}/timer` | Start an off timer of 1–24 hours | `getTimerV2`, `addTimerV2` |
 | `DELETE {device}/timer` | Cancel the off timer | `getTimerV2`, `delTimerV2` |
+| `GET {device}/schedules` | Read saved schedules, including disabled ones | `getSchedulesV3` |
 | `POST {device}/filter-reset` | Set filter life to 100% | `resetFilter` |
 | `GET {device}/history` | 15-minute PM2.5 readings, up to 4 weeks | `getHistoricalAirQualityData` |
 | `GET {device}/firmware` | Installed and latest firmware versions | Firmware list |
@@ -49,7 +50,19 @@ request and response schemas.
 | `/cloud/v1/deviceManaged/devices` | Device list (through pyvesync) | Works |
 | `/cloud/v2/deviceManaged/getFirmwareUpdateInfoList` | Firmware versions (through pyvesync) | Works |
 | `/cloud/v2/deviceManaged/getHistoricalAirQualityData` | 15-minute PM2.5 readings | Works; used |
-| `getAirPurifierDailyData` | Daily PM2.5 averages | Worked in an earlier probe; not used, and its request is not recorded here |
+| `/cloud/v2/deviceManaged/getAirPurifierDailyData` | Daily PM2.5 and purifier runtime | Verified. [Deliberately skipped](#daily-air-quality-and-runtime). |
+
+#### Daily air quality and runtime
+
+Send `POST` with the same flat request fields as `getHistoricalAirQualityData`, using
+`method: "getAirPurifierDailyData"` and omitting `startTime` and `endTime`. The response
+contains `result.data`. Each row includes a local `date` (`YYYY-MM-DD`), `averagePm2p5`,
+and `runningTime` with `totalTime` and a `distribution` of `openTime` and `closeTime`
+values (`HH:mm`). The tested purifier returned null for the other sensor averages.
+
+We chose to leave this endpoint out. On all 12 days compared, its PM2.5 average matched
+the mean of the existing 15-minute readings for the same local day, rounded to the
+nearest whole µg/m³. The additional runtime data was outside the owner's needs.
 
 ### Device requests
 
@@ -71,11 +84,28 @@ Device requests go to `/cloud/v2/deviceManaged/bypassV2` with a method name and 
 | `addTimerV2` | `{enabled, startAct, tmgEvt: {clkSec}}` (pyvesync) | Rejected, code `11000000` |
 | `delTimerV2` | `{id, subDeviceNo: 0}` | Works |
 | `getTimer` | `{}` (pyvesync) | Rejected, code `11030000` |
+| `getSchedulesV3` | `{index}` | Works. [Schedule format](#schedules). |
+| `getSchedulesConfigV3` | `{}` | Works. Returns `awake`, `sleep` and `away` timing defaults. |
 | `resetFilter` | `{}` | Not tested live; it would reset the real filter life |
 
 These read requests were probed for schedules, each with `{}` and `{index: 0}`, and all
 returned code `-1`: `getSchedule`, `getSchedules`, `getScheduleV2`, `getSchedulesV2`,
 `getScheduleList`, `getTimingV2`.
+
+#### Schedules
+
+`getSchedulesV3` returns `total` and `schedules`. Start at `index: 0` and use the
+number of entries already received as the next index until the list reaches `total`.
+Each fixed-time schedule has `type: 0`, `tmgEvt.clkSec` (seconds after local midnight),
+and `repeat` (zero for once, bits 1–7 for Monday–Sunday). Each `startAct` entry has
+`type`, `num` and `act`. For channel `num: 0`, `powerSwitch` and `screenSwitch` use 0
+and 1, and `workMode` takes a mode string such as `"auto"`.
+
+The app's V3 schedule editor uses `addScheduleV3` and `updScheduleV3` with a schedule
+object and `delScheduleV3` with `{id}`. The app expects an ID back for all three.
+Other schedule types in the app include sunrise or sunset (`type: 1` with `sunEvt`),
+away (`2`), awake (`3`) and sleep (`4`). These and the write requests still need live
+verification on the Vital 100S.
 
 ### Status fields
 
@@ -138,9 +168,8 @@ and `fanRotateAngle`. Firmware 2.0.00 reports none of them.
 
 | Capability | Known so far | Needed |
 | --- | --- | --- |
-| Schedules | Status reports only `scheduleCount`. | Request names and payloads from the app. |
+| Schedule editing | [V3 schedule contracts](#schedules) identified. The dashboard lists saved schedules. | Implement and verify the schedule editor. |
 | Sleep mode settings | Read from `sleepPreference`, shown only in `raw`. | The write request from the app; then typed fields and an endpoint. |
-| Daily PM2.5 averages | `getAirPurifierDailyData` worked in an earlier probe. | Record its request, then add an endpoint if trends beyond 4 weeks are wanted. |
 | Firmware installation | Only the version check is available. | The app's update request. Installing remotely may be unwise. |
 | Device setup and management | Wi-Fi pairing, renaming, sharing and removal happen in the app. | Not planned. |
 | Other app features | Not inventoried. | Decompiling the app. |

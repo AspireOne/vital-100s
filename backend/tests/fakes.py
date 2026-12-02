@@ -85,6 +85,19 @@ class FakeCloud(PurifierCloud):
     async def cancel_timer(self, device_id: str) -> Change:
         return await self._write(device_id, "delTimer", {}, {"timerRemain": 0})
 
+    async def schedules(self, device_id: str) -> list[dict]:
+        return [
+            {
+                "id": 1,
+                "enabled": False,
+                "type": 0,
+                "repeat": 62,
+                "tmgEvt": {"clkSec": 3600},
+                "startAct": [{"type": "powerSwitch", "num": 0, "act": 0}],
+                "delLock": False,
+            }
+        ]
+
     async def history(self, device_id: str, start: int, end: int) -> list[tuple[int, int]]:
         return [(start, 4), (start + 900, 0), (end - 900, 9)]
 

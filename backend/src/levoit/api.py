@@ -20,6 +20,7 @@ from .models import (
     Health,
     ManualSpeedRequest,
     ModeRequest,
+    Schedule,
     Session,
     SignInRequest,
     Switch,
@@ -211,6 +212,12 @@ async def start_timer(device_id: DeviceId, body: TimerRequest, service: Service)
 @devices.delete("/timer", responses=error_responses(ErrorCode.TIMER_MISSING))
 async def cancel_timer(device_id: DeviceId, service: Service) -> DeviceState:
     return await service.command(device_id, lambda _: service.cloud.cancel_timer(device_id))
+
+
+@devices.get("/schedules", response_model_exclude_unset=True)
+async def get_schedules(device_id: DeviceId, service: Service) -> list[Schedule]:
+    """All saved purifier schedules, including disabled ones."""
+    return await service.schedules(device_id)
 
 
 @devices.post("/filter-reset", description="Sets filter life to 100% after a replacement.")

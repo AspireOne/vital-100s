@@ -419,6 +419,32 @@ class PurifierCloud:
             raise rejected("VeSync did not return a usable timer list.")
         return timers
 
+    async def schedules(self, device_id: str) -> list[dict]:
+        device = self._device(device_id)
+        LOGGER.info("Loading VeSync schedules")
+        schedules: list[dict] = []
+        ids: set[int] = set()
+        # VeSync uses a row offset, so a short page does not mean there are no more.
+        while True:
+            data = {"index": len(schedules)}
+            result = bypass_result(await device.call_bypassv2_api("getSchedulesV3", data))
+            total = result.get("total") if isinstance(result, dict) else None
+            page = result.get("schedules") if isinstance(result, dict) else None
+            if type(total) is not int or not isinstance(page, list):
+                raise rejected("VeSync returned an incomplete schedule list.")
+            next_index = len(schedules) + len(page)
+            if next_index > total or (not page and next_index < total):
+                raise rejected("VeSync returned an inconsistent schedule list. Try again.")
+            for entry in page:
+                schedule_id = entry.get("id") if isinstance(entry, dict) else None
+                if type(schedule_id) is not int or schedule_id in ids:
+                    raise rejected("VeSync returned a missing or duplicate schedule ID. Try again.")
+                ids.add(schedule_id)
+            schedules.extend(page)
+            if next_index == total:
+                LOGGER.info("Received %d VeSync schedules", total)
+                return schedules
+
     # Firmware 2.0.00 rejects pyvesync's timer requests for this model (getTimer, and
     # addTimerV2 with tmgEvt), but accepts the V2 requests below.
     async def set_timer(self, device_id: str, hours: int) -> Change:

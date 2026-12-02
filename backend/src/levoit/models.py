@@ -182,6 +182,44 @@ class TimerRequest(ApiModel):
     hours: int = Field(ge=1, le=MAX_TIMER_HOURS)
 
 
+class ScheduleAction(ApiModel):
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+    num: int
+    act: JsonValue
+
+
+class ScheduleTime(ApiModel):
+    model_config = ConfigDict(extra="allow")
+
+    clk_sec: int = Field(ge=0, lt=86_400, description="Local time in seconds after midnight.")
+    start_ts: int | None = None
+    total_days: int | None = None
+
+
+class ScheduleSun(ApiModel):
+    model_config = ConfigDict(extra="allow")
+
+    is_rise: bool
+    ofs_sec: int = Field(description="Offset from sunrise or sunset in seconds.")
+
+
+class Schedule(ApiModel):
+    """A VeSync schedule, including any fields the app does not interpret."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: int
+    enabled: bool
+    type: int
+    repeat: int = Field(description="Bit mask of repeat days. Monday is bit 1. Zero runs once.")
+    name: str | None = None
+    tmg_evt: ScheduleTime | None = None
+    sun_evt: ScheduleSun | None = None
+    start_act: list[ScheduleAction]
+
+
 class Pm25Sample(ApiModel):
     at: datetime
     pm25: int = Field(description="PM2.5 in µg/m³.")

@@ -318,7 +318,7 @@ function settings(status: PurifierStatus, now: number): Row[] {
       field: "scheduleCount",
       label: "Saved schedules",
       value: status.scheduleCount == null ? "–" : String(status.scheduleCount),
-      description: "Schedules stored by VeSync. Manage them in the VeSync app.",
+      description: "Schedules stored by VeSync. The Purifier page shows their details.",
     },
   ];
 }

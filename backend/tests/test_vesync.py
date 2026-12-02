@@ -170,6 +170,28 @@ def sent(transport: AsyncMock) -> list[tuple[str, dict]]:
     return [(payload["method"], payload["data"]) for payload in payloads]
 
 
+async def test_schedules_use_the_number_already_read_as_the_next_offset(cloud, transport):
+    transport.side_effect = [
+        (reply({"total": 2, "schedules": [{"id": 5, "enabled": False}]}), 200),
+        (reply({"total": 2, "schedules": [{"id": 4, "enabled": True}]}), 200),
+    ]
+
+    schedules = await cloud.schedules("purifier")
+
+    assert schedules == [{"id": 5, "enabled": False}, {"id": 4, "enabled": True}]
+    assert sent(transport) == [
+        ("getSchedulesV3", {"index": 0}),
+        ("getSchedulesV3", {"index": 1}),
+    ]
+
+
+async def test_incomplete_schedule_list_errors_instead_of_polling_the_same_offset(cloud, transport):
+    transport.return_value = (reply({"total": 1, "schedules": []}), 200)
+
+    with pytest.raises(LevoitError, match="inconsistent schedule list"):
+        await cloud.schedules("purifier")
+
+
 async def test_timer_is_started_with_the_requests_the_firmware_accepts(cloud, transport):
     transport.side_effect = [(reply({"timers": []}), 200), (reply({"id": 1}), 200)]
 

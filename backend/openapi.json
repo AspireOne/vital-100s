@@ -1438,6 +1438,111 @@
         }
       }
     },
+    "/api/devices/{deviceId}/schedules": {
+      "get": {
+        "summary": "Get Schedules",
+        "description": "All saved purifier schedules, including disabled ones.",
+        "operationId": "get_schedules",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "VeSync CID of the purifier."
+            },
+            "description": "VeSync CID of the purifier."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Schedule"
+                  },
+                  "title": "Response Get Schedules"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/devices/{deviceId}/filter-reset": {
       "post": {
         "summary": "Reset Filter",
@@ -2445,6 +2550,141 @@
           "fanRotateAngle"
         ],
         "description": "The purifier's status, with accepted commands applied.\n\nA null value means VeSync did not report the field or reported an unknown value."
+      },
+      "Schedule": {
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "integer"
+          },
+          "repeat": {
+            "type": "integer",
+            "description": "Bit mask of repeat days. Monday is bit 1. Zero runs once."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tmgEvt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sunEvt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleSun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startAct": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleAction"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "id",
+          "enabled",
+          "type",
+          "repeat",
+          "startAct"
+        ],
+        "description": "A VeSync schedule, including any fields the app does not interpret."
+      },
+      "ScheduleAction": {
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "num": {
+            "type": "integer"
+          },
+          "act": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "type",
+          "num",
+          "act"
+        ]
+      },
+      "ScheduleSun": {
+        "properties": {
+          "isRise": {
+            "type": "boolean"
+          },
+          "ofsSec": {
+            "type": "integer",
+            "description": "Offset from sunrise or sunset in seconds."
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "isRise",
+          "ofsSec"
+        ]
+      },
+      "ScheduleTime": {
+        "properties": {
+          "clkSec": {
+            "type": "integer",
+            "exclusiveMaximum": 86400.0,
+            "minimum": 0.0,
+            "description": "Local time in seconds after midnight."
+          },
+          "startTs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalDays": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "clkSec"
+        ]
       },
       "Session": {
         "oneOf": [

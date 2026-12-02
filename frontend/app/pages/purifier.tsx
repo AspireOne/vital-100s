@@ -6,6 +6,7 @@ import { AirQualityCard } from "@/features/purifier/ui/air-quality-card";
 import { FanCard } from "@/features/purifier/ui/fan-card";
 import { OffTimerCard } from "@/features/purifier/ui/off-timer-card";
 import { PanelCard } from "@/features/purifier/ui/panel-card";
+import { SchedulesCard } from "@/features/purifier/ui/schedules-card";
 import { StateNotices } from "@/features/purifier/ui/state-notices";
 import { ErrorDetails } from "@/shared/ui/error-details";
 
@@ -35,6 +36,7 @@ export default function PurifierPage() {
           <OffTimerCard deviceId={device.id} state={state.data} status={status} />
         </div>
       )}
+      {status != null && <SchedulesCard deviceId={device.id} />}
     </div>
   );
 }
