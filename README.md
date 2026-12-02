@@ -17,6 +17,9 @@ One server serves every client, so a phone and a PC see the same state, includin
 commands that VeSync accepted but does not report yet. The server is meant to be reached
 over a private network such as Tailscale. It has no login of its own.
 
+[`docs/deployment.md`](docs/deployment.md) describes the Docker images and how they are
+deployed with Coolify.
+
 ## Development
 
 Git hooks run through [lefthook](https://lefthook.dev). Install them once:
