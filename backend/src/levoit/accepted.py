@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from .cloud import Change, Reading
+from .vesync import Change, Reading
 
 STATUS_GRACE_SECONDS = 200
 
@@ -54,15 +54,16 @@ class AcceptedSettings:
                     previous |= {earlier}
             self._values[field] = AcceptedValue(value, previous, at)
 
-    def reconcile(self, reading: Reading) -> bool:
-        """Return whether an accepted value expired while status still differed."""
-        expired = False
+    def reconcile(self, reading: Reading) -> list[str]:
+        """Return the accepted fields that expired while status still differed."""
+        expired = []
         for field, pending in list(self._values.items()):
             actual = _compare_value(field, _status_value(reading, field))
             accepted = _compare_value(field, pending.value)
             age = reading.at.timestamp() - pending.at.timestamp()
             if age >= STATUS_GRACE_SECONDS:
-                expired |= actual != accepted
+                if actual != accepted:
+                    expired.append(field)
             elif actual is None or actual in pending.previous:
                 # This may be an older snapshot, including an intermediate setting
                 # from a second command or a reversal back to the original setting.
@@ -78,7 +79,10 @@ class AcceptedSettings:
             parent, dot, child = field.partition(".")
             if dot:
                 nested = fields.get(parent)
-                fields[parent] = {**(nested if isinstance(nested, dict) else {}), child: pending.value}
+                fields[parent] = {
+                    **(nested if isinstance(nested, dict) else {}),
+                    child: pending.value,
+                }
             else:
                 fields[field] = pending.value
         return replace(reading, fields=fields)
@@ -86,3 +90,7 @@ class AcceptedSettings:
     def accepted_at(self, field: str) -> datetime | None:
         pending = self._values.get(field)
         return pending.at if pending else None
+
+    def pending(self) -> dict[str, datetime]:
+        """Return when each held field was accepted."""
+        return {field: pending.at for field, pending in self._values.items()}

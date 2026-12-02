@@ -1,0 +1,172 @@
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from levoit.app import create_app
+from levoit.errors import ErrorCode, LevoitError
+from levoit.models import DeviceState
+from levoit.openapi import OPENAPI_FILE, document
+from levoit.service import PurifierService
+
+from .fakes import DEVICE, PASSWORD, FakeCloud
+
+DEVICE_URL = f"/api/devices/{DEVICE.id}"
+SIGN_IN = {"email": "me@example.invalid", "password": PASSWORD, "countryCode": "CZ"}
+
+
+@pytest.fixture
+def cloud() -> FakeCloud:
+    return FakeCloud()
+
+
+@pytest.fixture
+def client(cloud: FakeCloud, tmp_path: Path) -> Iterator[TestClient]:
+    service = PurifierService(cloud, tmp_path / "session.json")
+    with TestClient(create_app(service)) as client:
+        yield client
+
+
+@pytest.fixture
+def signed_in(client: TestClient) -> TestClient:
+    client.post("/api/session", json=SIGN_IN).raise_for_status()
+    return client
+
+
+def test_device_calls_before_sign_in_explain_why_they_fail(client):
+    response = client.get(DEVICE_URL)
+
+    assert response.status_code == 401
+    assert response.json()["code"] == ErrorCode.SIGNED_OUT
+
+
+def test_sign_in_and_out(client):
+    assert client.get("/api/session").json() == {"status": "signed_out"}
+
+    rejected = client.post("/api/session", json={**SIGN_IN, "password": "wrong"})
+    assert rejected.status_code == 401
+    assert rejected.json()["code"] == ErrorCode.SIGN_IN_REJECTED
+
+    session = client.post("/api/session", json=SIGN_IN).json()
+    assert session == {
+        "status": "signed_in",
+        "devices": [{"id": DEVICE.id, "name": DEVICE.name, "model": DEVICE.model}],
+    }
+
+    assert client.delete("/api/session").status_code == 204
+    assert client.get(DEVICE_URL).status_code == 401
+
+
+def test_sign_in_requires_a_country_code(client):
+    response = client.post("/api/session", json={**SIGN_IN, "countryCode": "cz"})
+
+    assert response.status_code == 422
+
+
+def test_device_state_uses_the_api_field_names(signed_in):
+    state = signed_in.post(f"{DEVICE_URL}/refresh").json()
+
+    assert state["device"]["id"] == DEVICE.id
+    assert state["status"]["pm25"] == 6
+    assert state["status"]["manualSpeed"] == 2
+    assert state["status"]["timer"]["remainingSeconds"] == 0
+    assert state["raw"]["PM25"] == 6
+    DeviceState.model_validate(state)
+
+
+def test_unknown_device_is_not_found(signed_in):
+    response = signed_in.get("/api/devices/other")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == ErrorCode.DEVICE_NOT_FOUND
+
+
+def test_command_returns_the_accepted_state(signed_in, cloud):
+    response = signed_in.put(f"{DEVICE_URL}/manual-speed", json={"speed": 3})
+
+    assert response.status_code == 200
+    state = response.json()
+    assert state["status"]["manualSpeed"] == 3
+    assert [pending["setting"] for pending in state["pending"]] == ["manualSpeed"]
+    assert cloud.sent[-1][0] == "setLevel"
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("manual-speed", {"speed": 5}),
+        ("mode", {"mode": "turbo"}),
+        ("auto-preference", {"profile": "efficient", "roomSizeSqft": 0}),
+    ],
+)
+def test_invalid_commands_are_not_sent(signed_in, cloud, path, body):
+    response = signed_in.put(f"{DEVICE_URL}/{path}", json=body)
+
+    assert response.status_code == 422
+    assert cloud.sent == []
+
+
+def test_offline_purifier_is_reported(signed_in, cloud):
+    cloud.status_failure = LevoitError(ErrorCode.DEVICE_OFFLINE, "VeSync says it is offline.")
+
+    response = signed_in.post(f"{DEVICE_URL}/refresh")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "code": ErrorCode.DEVICE_OFFLINE,
+        "message": "VeSync says it is offline.",
+    }
+    assert signed_in.get(DEVICE_URL).json()["error"]["code"] == ErrorCode.DEVICE_OFFLINE
+
+
+def test_timer_conflict(signed_in, cloud):
+    signed_in.post(f"{DEVICE_URL}/refresh").raise_for_status()
+    cloud.command_failure = LevoitError(ErrorCode.TIMER_ACTIVE, "A timer is running.")
+
+    response = signed_in.post(f"{DEVICE_URL}/timer", json={"hours": 2})
+
+    assert response.status_code == 409
+    assert response.json()["code"] == ErrorCode.TIMER_ACTIVE
+
+
+def test_history_ends_at_a_full_hour(signed_in):
+    history = signed_in.get(f"{DEVICE_URL}/history", params={"hours": 24}).json()
+
+    assert history["end"].endswith(":00:00Z")
+    assert history["intervalSeconds"] == 900
+    assert [sample["pm25"] for sample in history["samples"]] == [4, 0, 9]
+
+
+def test_history_range_is_limited(signed_in):
+    assert signed_in.get(f"{DEVICE_URL}/history", params={"hours": 0}).status_code == 422
+    assert signed_in.get(f"{DEVICE_URL}/history", params={"hours": 673}).status_code == 422
+
+
+def test_firmware(signed_in):
+    assert signed_in.get(f"{DEVICE_URL}/firmware").json() == {
+        "current": "1.0.0",
+        "latest": "1.0.1",
+    }
+
+
+def test_events_start_with_the_current_state(signed_in):
+    with signed_in.stream("GET", f"{DEVICE_URL}/events") as response:
+        assert response.headers["content-type"].startswith("text/event-stream")
+        data = next(line for line in response.iter_lines() if line.startswith("data:"))
+
+    state = DeviceState.model_validate(json.loads(data.removeprefix("data:")))
+    assert state.device.id == DEVICE.id
+
+
+def test_events_need_a_session(client):
+    response = client.get(f"{DEVICE_URL}/events")
+
+    assert response.status_code == 401
+
+
+def test_committed_openapi_document_is_current():
+    assert OPENAPI_FILE.read_text(encoding="utf-8") == document(), (
+        "Run `uv run python -m levoit.openapi` and commit openapi.json."
+    )

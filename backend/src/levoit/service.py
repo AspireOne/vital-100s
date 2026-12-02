@@ -1,0 +1,414 @@
+"""The signed-in VeSync session and the shared state of each purifier.
+
+Every client sees the same state, including commands VeSync accepted but does not report
+yet. Status is polled only while at least one client watches the purifier.
+"""
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .accepted import AcceptedSettings
+from .errors import ErrorCode, LevoitError, classify
+from .models import (
+    AirQualityHistory,
+    ApiError,
+    AutoProfile,
+    Connecting,
+    Countdown,
+    Device,
+    DeviceState,
+    ExpiredSettings,
+    FanMode,
+    Firmware,
+    PendingSetting,
+    Pm25Sample,
+    PurifierStatus,
+    Session,
+    Setting,
+    SignedIn,
+    SignedOut,
+)
+from .vesync import (
+    AUTO_PROFILES,
+    HISTORY_SAMPLE_SECONDS,
+    SECONDS_PER_HOUR,
+    Change,
+    PurifierCloud,
+    Reading,
+)
+from .vesync import Device as CloudDevice
+
+LOGGER = logging.getLogger(__name__)
+POLL_SECONDS = 60
+RESTORE_RETRY_SECONDS = 30
+REQUEST_TIMEOUT_SECONDS = 35
+
+# Status fields that commands change, keyed by the names `Change` and `AcceptedSettings` use.
+SETTING_FIELDS = {
+    "powerSwitch": Setting.POWER,
+    "workMode": Setting.MODE,
+    "manualSpeedLevel": Setting.MANUAL_SPEED,
+    "autoPreference.autoPreferenceType": Setting.AUTO_PROFILE,
+    "autoPreference.roomSize": Setting.ROOM_SIZE_SQFT,
+    "screenSwitch": Setting.DISPLAY,
+    "lightDetectionSwitch": Setting.LIGHT_DETECTION,
+    "childLockSwitch": Setting.CHILD_LOCK,
+    "timerRemain": Setting.TIMER,
+    "filterLifePercent": Setting.FILTER_LIFE_PERCENT,
+}
+
+type Command = Callable[[Reading], Awaitable[Change]]
+
+
+def api_error(error: LevoitError) -> ApiError:
+    return ApiError(code=error.code, message=error.message)
+
+
+def _measurement(reading: Reading, name: str) -> int | None:
+    value = reading.number(name)
+    return value if value is not None and value >= 0 else None
+
+
+def _countdown(reading: Reading, name: str, measured_at: datetime) -> Countdown | None:
+    seconds = reading.number(name)
+    if seconds is None:
+        return None
+    return Countdown(remaining_seconds=seconds, measured_at=measured_at)
+
+
+def purifier_status(reading: Reading, accepted: AcceptedSettings) -> PurifierStatus:
+    """Describe a status reading that already has accepted commands applied."""
+    power = reading.switch("powerSwitch")
+    if power is None:
+        raise ValueError("A purifier status always reports its power state.")
+    preferences = reading.auto_preferences
+    profile = preferences.get("autoPreferenceType")
+    profile = profile.casefold() if isinstance(profile, str) else None
+    room_size = preferences.get("roomSize")
+    mode = reading.mode
+    return PurifierStatus(
+        power=power,
+        mode=FanMode(mode) if mode else None,
+        manual_speed=reading.number("manualSpeedLevel"),
+        fan_speed=reading.number("fanSpeedLevel"),
+        pm25=_measurement(reading, "PM25"),
+        pm1=_measurement(reading, "PM1"),
+        pm10=_measurement(reading, "PM10"),
+        air_quality_level=reading.number("AQLevel"),
+        air_quality_percent=reading.number("AQPercent"),
+        filter_life_percent=reading.number("filterLifePercent"),
+        display=reading.switch("screenSwitch"),
+        display_lit=reading.switch("screenState"),
+        light_detection=reading.switch("lightDetectionSwitch"),
+        ambient_light=reading.number("environmentLightState"),
+        child_lock=reading.switch("childLockSwitch"),
+        auto_profile=AutoProfile(profile) if profile in AUTO_PROFILES else None,
+        room_size_sqft=room_size if type(room_size) is int and room_size > 0 else None,
+        # An accepted timer counts down from when VeSync accepted it.
+        timer=_countdown(
+            reading,
+            "timerRemain",
+            accepted.accepted_at("timerRemain") or reading.at,
+        ),
+        efficient_high_speed=_countdown(reading, "efficientModeTimeRemain", reading.at),
+        error_code=reading.number("errorCode"),
+        schedule_count=reading.number("scheduleCount"),
+        filter_cover_open=reading.switch("filterOpenState"),
+        fan_rotate_angle=reading.number("fanRotateAngle"),
+    )
+
+
+@dataclass(eq=False)
+class Purifier:
+    """What the server knows about one purifier during a signed-in session."""
+
+    device: Device
+    accepted: AcceptedSettings = field(default_factory=AcceptedSettings)
+    reading: Reading | None = None
+    error: LevoitError | None = None
+    expired: ExpiredSettings | None = None
+    commands: asyncio.Lock = field(default_factory=asyncio.Lock)
+    refreshing: asyncio.Task[None] | None = None
+    last_refresh: float = float("-inf")
+    watchers: set[asyncio.Queue[None]] = field(default_factory=set)
+    watched: asyncio.Event = field(default_factory=asyncio.Event)
+    poller: asyncio.Task[None] | None = None
+    ended: bool = False
+
+    def publish(self) -> None:
+        for queue in self.watchers:
+            if queue.empty():
+                queue.put_nowait(None)
+
+    def state(self) -> DeviceState:
+        reading = self.reading
+        return DeviceState(
+            device=self.device,
+            status=(
+                purifier_status(self.accepted.overlay(reading), self.accepted) if reading else None
+            ),
+            read_at=reading.at if reading else None,
+            pending=[
+                PendingSetting(setting=SETTING_FIELDS[name], accepted_at=at)
+                for name, at in self.accepted.pending().items()
+            ],
+            expired=self.expired,
+            error=api_error(self.error) if self.error else None,
+            raw=reading.fields if reading else None,
+        )
+
+
+class PurifierService:
+    def __init__(
+        self,
+        cloud: PurifierCloud,
+        token_file: Path,
+        poll_seconds: float = POLL_SECONDS,
+    ) -> None:
+        self.cloud = cloud
+        self.token_file = token_file
+        self.poll_seconds = poll_seconds
+        self._signed_in = False
+        self._restorer: asyncio.Task[None] | None = None
+        self._restore_error: LevoitError | None = None
+        self._ending: asyncio.Task[None] | None = None
+        self._auth = asyncio.Lock()
+        self._purifiers: dict[str, Purifier] = {}
+
+    async def start(self) -> None:
+        if self.token_file.exists():
+            self._restorer = asyncio.create_task(self._restore())
+
+    async def stop(self) -> None:
+        await self._cancel_restore()
+        if self._ending is not None:
+            await self._ending
+        async with self._auth:
+            await self._end_purifiers()
+            await self.cloud.close()
+
+    def session(self) -> Session:
+        if self._signed_in:
+            return Session(
+                SignedIn(
+                    status="signed_in",
+                    devices=[purifier.device for purifier in self._purifiers.values()],
+                )
+            )
+        if self._restorer is not None and not self._restorer.done():
+            error = self._restore_error
+            return Session(
+                Connecting(status="connecting", error=api_error(error) if error else None)
+            )
+        return Session(SignedOut(status="signed_out"))
+
+    async def sign_in(self, email: str, password: str, country_code: str) -> Session:
+        await self._cancel_restore()
+        async with self._auth:
+            await self._end_session()
+            # A failed sign-in must not leave the previous session to be restored later.
+            self.cloud.forget(self.token_file)
+            devices = await self._call(
+                self.cloud.sign_in(email, password, country_code, self.token_file),
+            )
+            self._begin(devices)
+        LOGGER.info("Signed in")
+        return self.session()
+
+    async def sign_out(self) -> None:
+        await self._cancel_restore()
+        async with self._auth:
+            await self._end_session()
+            self.cloud.forget(self.token_file)
+        LOGGER.info("Signed out")
+
+    def state(self, device_id: str) -> DeviceState:
+        return self._purifier(device_id).state()
+
+    async def refresh(self, device_id: str) -> DeviceState:
+        purifier = self._purifier(device_id)
+        await self._refresh(purifier)
+        return purifier.state()
+
+    async def command(self, device_id: str, send: Command) -> DeviceState:
+        """Send a command and hold the accepted setting against stale status reads."""
+        purifier = self._purifier(device_id)
+        async with purifier.commands:
+            if purifier.reading is None:
+                await self._refresh(purifier)
+            reading = purifier.reading
+            if reading is None:
+                raise RuntimeError("A successful refresh always stores a reading.")
+            change = await self._call(send(purifier.accepted.overlay(reading)))
+            purifier.accepted.apply(change, reading, datetime.now(UTC))
+            purifier.expired = None
+            purifier.publish()
+        return purifier.state()
+
+    async def history(self, device_id: str, hours: int) -> AirQualityHistory:
+        self._purifier(device_id)
+        end = int(time.time()) // SECONDS_PER_HOUR * SECONDS_PER_HOUR
+        start = end - hours * SECONDS_PER_HOUR
+        samples = await self._call(self.cloud.history(device_id, start, end))
+        return AirQualityHistory(
+            start=datetime.fromtimestamp(start, UTC),
+            end=datetime.fromtimestamp(end, UTC),
+            interval_seconds=HISTORY_SAMPLE_SECONDS,
+            samples=[
+                Pm25Sample(at=datetime.fromtimestamp(at, UTC), pm25=pm25) for at, pm25 in samples
+            ],
+        )
+
+    async def firmware(self, device_id: str) -> Firmware:
+        self._purifier(device_id)
+        current, latest = await self._call(self.cloud.firmware(device_id))
+        return Firmware(current=current, latest=latest)
+
+    async def watch(self, device_id: str) -> AsyncIterator[DeviceState]:
+        """Yield the purifier's state now and after every change, until sign-out."""
+        purifier = self._purifier(device_id)
+        changes: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
+        purifier.watchers.add(changes)
+        purifier.watched.set()
+        LOGGER.info("A client started watching (%d watching)", len(purifier.watchers))
+        try:
+            yield purifier.state()
+            while True:
+                await changes.get()
+                if purifier.ended:
+                    return
+                yield purifier.state()
+        finally:
+            purifier.watchers.discard(changes)
+            if not purifier.watchers:
+                purifier.watched.clear()
+            LOGGER.info("A client stopped watching (%d watching)", len(purifier.watchers))
+
+    def _purifier(self, device_id: str) -> Purifier:
+        if not self._signed_in:
+            raise LevoitError(ErrorCode.SIGNED_OUT, "Sign in to VeSync first.")
+        purifier = self._purifiers.get(device_id)
+        if purifier is None:
+            raise LevoitError(ErrorCode.DEVICE_NOT_FOUND, "This purifier is not in the account.")
+        return purifier
+
+    async def _call[T](self, operation: Awaitable[T]) -> T:
+        """Await a VeSync operation and translate its failure into a `LevoitError`."""
+        try:
+            async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+                return await operation
+        except Exception as failure:
+            error = classify(failure)
+            if error is None:
+                raise
+            if error is not failure:
+                LOGGER.warning("VeSync request failed (%s)", type(failure).__name__)
+            if error.code == ErrorCode.SIGNED_OUT and self._signed_in:
+                self._expire_session()
+            if error is failure:
+                raise
+            raise error from failure
+
+    async def _refresh(self, purifier: Purifier) -> None:
+        """Read the status, joining a read that is already running."""
+        if purifier.refreshing is None or purifier.refreshing.done():
+            purifier.refreshing = asyncio.create_task(self._read_status(purifier))
+        await asyncio.shield(purifier.refreshing)
+
+    async def _read_status(self, purifier: Purifier) -> None:
+        try:
+            reading = await self._call(self.cloud.status(purifier.device.id))
+        except LevoitError as error:
+            LOGGER.warning("Could not read the purifier status (%s)", error.code)
+            purifier.error = error
+            purifier.publish()
+            raise
+        finally:
+            purifier.last_refresh = time.monotonic()
+        if purifier.reading is None:
+            LOGGER.info("Received the first status of %s", purifier.device.model)
+        expired = purifier.accepted.reconcile(reading)
+        if expired:
+            LOGGER.info("VeSync kept reporting previous settings past the grace period")
+            purifier.expired = ExpiredSettings(
+                settings=[SETTING_FIELDS[name] for name in expired],
+                at=reading.at,
+            )
+        purifier.reading, purifier.error = reading, None
+        purifier.publish()
+
+    async def _poll(self, purifier: Purifier) -> None:
+        # The next poll starts a full interval after the previous read finished.
+        while True:
+            await purifier.watched.wait()
+            delay = purifier.last_refresh + self.poll_seconds - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+                continue
+            with suppress(LevoitError):
+                await self._refresh(purifier)
+
+    async def _restore(self) -> None:
+        while True:
+            async with self._auth:
+                try:
+                    devices = await self._call(self.cloud.restore(self.token_file))
+                except LevoitError as error:
+                    if error.code == ErrorCode.SIGNED_OUT:
+                        LOGGER.warning("VeSync rejected the saved session")
+                        self.cloud.forget(self.token_file)
+                        return
+                    self._restore_error = error
+                    LOGGER.warning("Could not restore the VeSync session (%s)", error.code)
+                else:
+                    self._restore_error = None
+                    if devices is not None:
+                        self._begin(devices)
+                        LOGGER.info("Restored the VeSync session")
+                    return
+            await asyncio.sleep(RESTORE_RETRY_SECONDS)
+
+    async def _cancel_restore(self) -> None:
+        restorer, self._restorer = self._restorer, None
+        if restorer is not None:
+            restorer.cancel()
+            with suppress(asyncio.CancelledError):
+                await restorer
+        self._restore_error = None
+
+    def _begin(self, devices: list[CloudDevice]) -> None:
+        self._purifiers = {
+            device.id: Purifier(Device(id=device.id, name=device.name, model=device.model))
+            for device in devices
+        }
+        for purifier in self._purifiers.values():
+            purifier.poller = asyncio.create_task(self._poll(purifier))
+        self._signed_in = True
+
+    def _expire_session(self) -> None:
+        # A separate task, so that a poller that hits the error can be cancelled.
+        if self._ending is None or self._ending.done():
+            LOGGER.warning("VeSync ended the session")
+            self._ending = asyncio.create_task(self.sign_out())
+
+    async def _end_session(self) -> None:
+        await self._end_purifiers()
+        await self.cloud.close()
+
+    async def _end_purifiers(self) -> None:
+        self._signed_in = False
+        purifiers, self._purifiers = self._purifiers, {}
+        tasks = []
+        for purifier in purifiers.values():
+            purifier.ended = True
+            purifier.publish()
+            tasks += [task for task in (purifier.poller, purifier.refreshing) if task is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

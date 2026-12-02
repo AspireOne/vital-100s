@@ -1,0 +1,27 @@
+min_version: 2.1.7
+glob_matcher: doublestar
+
+pre-commit:
+  parallel: true
+  jobs:
+    # Fix lint and format staged Python files, then restage them.
+    - name: backend-fix
+      root: backend/
+      glob: "**/*.py"
+      stage_fixed: true
+      run: uv run --locked ruff check --fix {staged_files} && uv run --locked ruff format {staged_files}
+
+    - name: backend-types
+      root: backend/
+      glob: "**/*.py"
+      run: uv run --locked ty check
+
+    # Tests also fail when openapi.json no longer matches the API.
+    - name: backend-tests
+      root: backend/
+      glob:
+        - "**/*.py"
+        - "openapi.json"
+        - "pyproject.toml"
+        - "uv.lock"
+      run: uv run --locked pytest -q

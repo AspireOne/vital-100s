@@ -1,0 +1,397 @@
+"""VeSync session and the Vital 100S cloud contract."""
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pyvesync import VeSync
+from pyvesync.const import ConnectionStatus
+from pyvesync.devices.vesyncpurifier import VeSyncAirBaseV2
+from pyvesync.utils.errors import VeSyncLoginError
+from pyvesync.utils.helpers import Helpers
+
+from .errors import ErrorCode, LevoitError
+
+LOGGER = logging.getLogger(__name__)
+MODEL_PREFIX = "LAP-V102S"
+MODES = ("manual", "auto", "sleep", "pet")
+AUTO_PROFILES = ("default", "quiet", "efficient")
+FAN_SPEEDS = (1, 2, 3, 4)
+MAX_TIMER_HOURS = 24
+SECONDS_PER_HOUR = 3600
+HISTORY_SAMPLE_SECONDS = 15 * 60
+HISTORY_REQUEST_SECONDS = 7 * 24 * SECONDS_PER_HOUR
+HISTORY_METHOD = "getHistoricalAirQualityData"
+HISTORY_ENDPOINT = f"/cloud/v2/deviceManaged/{HISTORY_METHOD}"
+DEVICE_OFFLINE_CODE = -11300030
+TOKEN_FILE_MODE = 0o600
+
+
+def rejected(message: str) -> LevoitError:
+    return LevoitError(ErrorCode.VESYNC_REJECTED, message)
+
+
+@dataclass(frozen=True)
+class Device:
+    id: str
+    name: str
+    model: str
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One purifier status response, as VeSync returned its fields."""
+
+    at: datetime
+    fields: dict
+
+    def number(self, name: str) -> int | None:
+        value = self.fields.get(name)
+        return value if type(value) is int else None
+
+    def switch(self, name: str) -> bool | None:
+        value = self.number(name)
+        return bool(value) if value in (0, 1) else None
+
+    @property
+    def mode(self) -> str | None:
+        value = self.fields.get("workMode")
+        mode = value.casefold() if isinstance(value, str) else None
+        return mode if mode in MODES else None
+
+    @property
+    def auto_preferences(self) -> dict:
+        value = self.fields.get("autoPreference")
+        return value if isinstance(value, dict) else {}
+
+
+@dataclass(frozen=True)
+class Change:
+    """Status fields that an accepted command set, keyed by status field name.
+
+    Fields nested in `autoPreference` use a dotted name.
+    """
+
+    fields: dict[str, int | str]
+
+
+def bypass_result(response: dict | None) -> object:
+    envelope = response
+    for _ in range(2):
+        if not isinstance(envelope, dict) or type(envelope.get("code")) not in (int, str):
+            raise rejected("VeSync returned an incomplete response.")
+        code = str(envelope["code"])
+        if code == str(DEVICE_OFFLINE_CODE):
+            raise LevoitError(ErrorCode.DEVICE_OFFLINE, "VeSync says the purifier is offline.")
+        if code != "0":
+            detail = f" ({code})" if code.lstrip("-").isdecimal() else ""
+            raise rejected(f"VeSync rejected the request{detail}.")
+        envelope = envelope.get("result")
+    return envelope
+
+
+class PurifierCloud:
+    """One VeSync account session and its Vital 100S purifiers."""
+
+    def __init__(self, time_zone: str) -> None:
+        self.time_zone = time_zone
+        self.client: VeSync | None = None
+        self.devices: dict[str, VeSyncAirBaseV2] = {}
+
+    async def sign_in(
+        self,
+        email: str,
+        password: str,
+        country: str,
+        token_file: Path,
+    ) -> list[Device]:
+        """Sign in with the account password and save the session token.
+
+        The password stays in memory so pyvesync can renew the token until restart.
+        """
+        await self.close()
+        LOGGER.info("Signing into VeSync")
+        client = self._open(email, password, country)
+        try:
+            try:
+                signed_in = await client.login()
+            except VeSyncLoginError as error:
+                LOGGER.warning("VeSync rejected sign-in (%s)", type(error).__name__)
+                signed_in = False
+            if not signed_in:
+                raise LevoitError(
+                    ErrorCode.SIGN_IN_REJECTED,
+                    "VeSync rejected sign-in. Check the email, password, and account country.",
+                )
+            await client.save_credentials(token_file)
+            await asyncio.to_thread(token_file.chmod, TOKEN_FILE_MODE)
+            # Loading the file makes pyvesync save renewed tokens back into it.
+            await client.load_credentials_from_file(token_file)
+            return await self._load_devices()
+        except BaseException:
+            await self.close()
+            raise
+
+    async def restore(self, token_file: Path) -> list[Device] | None:
+        """Resume a saved session, or return None when no session is saved."""
+        await self.close()
+        # Without a password, a rejected token ends the session instead of renewing it.
+        client = self._open("", "", "")
+        try:
+            if not await client.load_credentials_from_file(token_file):
+                await self.close()
+                return None
+            LOGGER.info("Restoring the saved VeSync session")
+            return await self._load_devices()
+        except BaseException:
+            await self.close()
+            raise
+
+    def _open(self, email: str, password: str, country: str) -> VeSync:
+        self.client = VeSync(
+            username=email,
+            password=password,
+            country_code=country,
+            time_zone=self.time_zone,
+            redact=True,
+        )
+        return self.client
+
+    async def _load_devices(self) -> list[Device]:
+        client = self._client()
+        if not await client.get_devices():
+            raise rejected("Signed in, but VeSync could not load your devices.")
+        self.devices = {
+            device.cid: device
+            for device in client.devices.air_purifiers
+            if isinstance(device, VeSyncAirBaseV2) and device.device_type.startswith(MODEL_PREFIX)
+        }
+        LOGGER.info("Found %d Vital 100S device(s)", len(self.devices))
+        return [
+            Device(device.cid, device.device_name or device.device_type, device.device_type)
+            for device in self.devices.values()
+        ]
+
+    async def close(self) -> None:
+        client, self.client = self.client, None
+        self.devices = {}
+        if client is not None:
+            await client.__aexit__(None, None, None)
+            LOGGER.info("Closed the VeSync session")
+
+    @staticmethod
+    def forget(token_file: Path) -> None:
+        token_file.unlink(missing_ok=True)
+        LOGGER.info("Deleted the saved VeSync session")
+
+    def _client(self) -> VeSync:
+        if self.client is None:
+            raise LevoitError(ErrorCode.SIGNED_OUT, "Sign in to VeSync first.")
+        return self.client
+
+    def _device(self, device_id: str) -> VeSyncAirBaseV2:
+        self._client()
+        device = self.devices.get(device_id)
+        if device is None:
+            raise LevoitError(ErrorCode.DEVICE_NOT_FOUND, "This purifier is not in the account.")
+        return device
+
+    async def status(self, device_id: str) -> Reading:
+        device = self._device(device_id)
+        response = await device.call_bypassv2_api("getPurifierStatus")
+        try:
+            fields = bypass_result(response)
+            if not isinstance(fields, dict) or type(fields.get("powerSwitch")) is not int:
+                raise rejected("VeSync did not return a usable purifier status.")
+            if fields["powerSwitch"] not in (0, 1):
+                raise rejected("VeSync returned an unknown power state.")
+        except LevoitError:
+            device.state.connection_status = ConnectionStatus.OFFLINE
+            raise
+        device.state.connection_status = ConnectionStatus.ONLINE
+        return Reading(datetime.now(UTC), fields)
+
+    async def history(self, device_id: str, start: int, end: int) -> list[tuple[int, int]]:
+        """Return (Unix time, PM2.5) samples, skipping readings VeSync marks as missing."""
+        client = self._client()
+        device = self._device(device_id)
+        # VeSync rejected requests ending between reporting hours.
+        if start >= end or start % SECONDS_PER_HOUR or end % SECONDS_PER_HOUR:
+            raise ValueError("VeSync history needs a range aligned to whole hours.")
+        LOGGER.info("Loading VeSync PM2.5 history")
+        samples: dict[int, int] = {}
+        window_start = start
+        while window_start < end:
+            window_end = min(window_start + HISTORY_REQUEST_SECONDS, end)
+            # This cloud endpoint uses the app's flat request, rather than a device command.
+            response, _ = await client.async_call_api(
+                HISTORY_ENDPOINT,
+                "POST",
+                {
+                    "method": HISTORY_METHOD,
+                    "traceId": str(time.time_ns() // 1_000_000),
+                    "accountID": client.account_id,
+                    "token": client.token,
+                    "timeZone": client.time_zone,
+                    "acceptLanguage": "en",
+                    "userCountryCode": client.country_code,
+                    "userRegion": client.current_region,
+                    "deviceRegion": device.device_region or client.current_region,
+                    "appVersion": "6.0.20",
+                    "phoneOS": "Android 16",
+                    "phoneBrand": "Android",
+                    "debugMode": False,
+                    "is24HourFormat": True,
+                    "cid": device.cid,
+                    "configModule": device.config_module,
+                    "startTime": window_start,
+                    "endTime": window_end,
+                },
+                Helpers.req_header_bypass(),
+            )
+            if not isinstance(response, dict) or str(response.get("code")) != "0":
+                raise rejected("VeSync could not load air quality history.")
+            result = response.get("result")
+            rows = result.get("airQuality") if isinstance(result, dict) else None
+            if not isinstance(rows, list):
+                raise rejected("VeSync returned an incomplete air quality history.")
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                timestamp, pm25 = row.get("timeStamp"), row.get("pm2p5")
+                # Negative values mark missing readings.
+                if (
+                    type(timestamp) is int
+                    and start <= timestamp <= end
+                    and type(pm25) is int
+                    and pm25 >= 0
+                ):
+                    samples[timestamp] = pm25
+            window_start = window_end
+        LOGGER.info("Received %d VeSync PM2.5 readings", len(samples))
+        return sorted(samples.items())
+
+    async def _write(
+        self,
+        device_id: str,
+        method: str,
+        data: dict,
+        fields: dict[str, int | str],
+    ) -> Change:
+        LOGGER.info("Sending purifier command %s", method)
+        response = await self._device(device_id).call_bypassv2_api(method, data)
+        bypass_result(response)
+        return Change(fields)
+
+    async def set_power(self, device_id: str, on: bool) -> Change:
+        return await self._write(
+            device_id,
+            "setSwitch",
+            {"powerSwitch": int(on), "switchIdx": 0},
+            {"powerSwitch": int(on)},
+        )
+
+    async def set_mode(self, device_id: str, mode: str, manual_speed: int | None) -> Change:
+        if mode not in MODES:
+            raise ValueError(f"Unsupported fan mode {mode!r}")
+        if mode == "manual":
+            # Manual mode is set through its speed, keeping the saved one when known.
+            speed = manual_speed if manual_speed in FAN_SPEEDS else FAN_SPEEDS[0]
+            return await self.set_speed(device_id, speed)
+        return await self._write(
+            device_id,
+            "setPurifierMode",
+            {"workMode": mode},
+            {"powerSwitch": 1, "workMode": mode},
+        )
+
+    async def set_speed(self, device_id: str, speed: int) -> Change:
+        if speed not in FAN_SPEEDS:
+            raise ValueError(f"Unsupported fan speed {speed!r}")
+        return await self._write(
+            device_id,
+            "setLevel",
+            {"levelIdx": 0, "manualSpeedLevel": speed, "levelType": "wind"},
+            {"powerSwitch": 1, "workMode": "manual", "manualSpeedLevel": speed},
+        )
+
+    async def set_auto(self, device_id: str, profile: str, room_size_sqft: int) -> Change:
+        if profile not in AUTO_PROFILES or room_size_sqft <= 0:
+            raise ValueError("Unsupported Auto profile or room size")
+        fields: dict[str, int | str] = {"autoPreference.autoPreferenceType": profile}
+        # Only Efficient Auto uses the room size, so only it reports the new one.
+        if profile == "efficient":
+            fields["autoPreference.roomSize"] = room_size_sqft
+        return await self._write(
+            device_id,
+            "setAutoPreference",
+            {"autoPreference": profile, "roomSize": room_size_sqft},
+            fields,
+        )
+
+    async def set_display(self, device_id: str, on: bool) -> Change:
+        return await self._write(
+            device_id,
+            "setDisplay",
+            {"screenSwitch": int(on)},
+            {"screenSwitch": int(on)},
+        )
+
+    async def set_light_detection(self, device_id: str, on: bool) -> Change:
+        return await self._write(
+            device_id,
+            "setLightDetection",
+            {"lightDetectionSwitch": int(on)},
+            {"lightDetectionSwitch": int(on)},
+        )
+
+    async def set_child_lock(self, device_id: str, on: bool) -> Change:
+        return await self._write(
+            device_id,
+            "setChildLock",
+            {"childLockSwitch": int(on)},
+            {"childLockSwitch": int(on)},
+        )
+
+    async def set_timer(self, device_id: str, hours: int) -> Change:
+        if not 1 <= hours <= MAX_TIMER_HOURS:
+            raise ValueError(f"Unsupported timer duration {hours!r}")
+        # The dedicated timer list carries IDs for cloud-set timers.
+        device = self._device(device_id)
+        timer_list = bypass_result(await device.call_bypassv2_api("getTimer"))
+        if not isinstance(timer_list, dict):
+            raise rejected("VeSync did not return a usable timer list.")
+        if timer_list.get("timers"):
+            raise LevoitError(ErrorCode.TIMER_ACTIVE, "VeSync already has an active timer.")
+        LOGGER.info("Starting the purifier timer")
+        seconds = hours * SECONDS_PER_HOUR
+        if not await device.set_timer(seconds):
+            raise rejected("VeSync could not start the timer.")
+        return Change({"timerRemain": seconds})
+
+    async def cancel_timer(self, device_id: str) -> Change:
+        # The status response has remaining time but no timer ID.
+        device = self._device(device_id)
+        timer = await device.get_timer()
+        if timer is None or timer.id is None:
+            raise LevoitError(
+                ErrorCode.TIMER_MISSING,
+                "VeSync did not list a timer to cancel. Refresh the purifier.",
+            )
+        LOGGER.info("Cancelling the purifier timer")
+        if not await device.clear_timer():
+            raise rejected("VeSync could not cancel the timer.")
+        return Change({"timerRemain": 0})
+
+    async def reset_filter(self, device_id: str) -> Change:
+        return await self._write(device_id, "resetFilter", {}, {"filterLifePercent": 100})
+
+    async def firmware(self, device_id: str) -> tuple[str | None, str | None]:
+        """Return the installed and latest firmware versions."""
+        device = self._device(device_id)
+        if not await self._client().check_firmware():
+            raise rejected("VeSync did not return firmware information.")
+        return device.current_firm_version, device.latest_firm_version

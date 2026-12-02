@@ -1,0 +1,264 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from pyvesync import VeSync
+from pyvesync.device_map import get_purifier
+from pyvesync.devices.vesyncpurifier import VeSyncAirBaseV2
+from pyvesync.models.vesync_models import ResponseDeviceDetailsModel
+
+from levoit.errors import ErrorCode, LevoitError
+from levoit.vesync import PurifierCloud
+
+pytestmark = pytest.mark.anyio
+START = 1_767_225_600
+WEEK = 604_800
+
+
+def reply(result=None, *, code=0):
+    return {"code": 0, "result": {"code": code, "result": result}}
+
+
+def signed_in_cloud() -> PurifierCloud:
+    cloud = PurifierCloud("Europe/Prague")
+    cloud.client = VeSync(
+        username="example@example.invalid",
+        password="unused",
+        country_code="CZ",
+        time_zone="Europe/Prague",
+    )
+    cloud.client.set_credentials("test-token", "test-account", "CZ", "EU")
+    return cloud
+
+
+@pytest.fixture
+def cloud() -> PurifierCloud:
+    return signed_in_cloud()
+
+
+@pytest.fixture
+def device(cloud: PurifierCloud) -> SimpleNamespace:
+    # TODO: Mock
+    device = SimpleNamespace(state=SimpleNamespace(), call_bypassv2_api=AsyncMock())
+    cloud.devices["purifier"] = device  # ty: ignore[invalid-assignment]
+    return device
+
+
+async def test_status_keeps_the_reported_fields(cloud, device):
+    device.call_bypassv2_api.return_value = reply({"powerSwitch": 0, "PM25": 0, "errorCode": 7})
+
+    reading = await cloud.status("purifier")
+
+    assert reading.fields == {"powerSwitch": 0, "PM25": 0, "errorCode": 7}
+    assert reading.switch("powerSwitch") is False
+    assert reading.number("errorCode") == 7
+
+
+async def test_status_without_a_power_state_is_rejected(cloud, device):
+    device.call_bypassv2_api.return_value = reply({"PM25": 4})
+
+    with pytest.raises(LevoitError) as error:
+        await cloud.status("purifier")
+
+    assert error.value.code == ErrorCode.VESYNC_REJECTED
+
+
+async def test_offline_error_is_not_a_new_reading(cloud, device):
+    device.call_bypassv2_api.return_value = reply(code=-11300030)
+
+    with pytest.raises(LevoitError) as error:
+        await cloud.status("purifier")
+
+    assert error.value.code == ErrorCode.DEVICE_OFFLINE
+
+
+async def test_unknown_device_is_reported(cloud):
+    with pytest.raises(LevoitError) as error:
+        await cloud.status("missing")
+
+    assert error.value.code == ErrorCode.DEVICE_NOT_FOUND
+
+
+async def test_commands_need_a_session():
+    with pytest.raises(LevoitError) as error:
+        await PurifierCloud("UTC").set_power("purifier", True)
+
+    assert error.value.code == ErrorCode.SIGNED_OUT
+
+
+async def test_ambient_light_does_not_prevent_changing_light_detection(cloud, device):
+    device.call_bypassv2_api.return_value = reply({})
+
+    change = await cloud.set_light_detection("purifier", True)
+
+    device.call_bypassv2_api.assert_awaited_once_with(
+        "setLightDetection", {"lightDetectionSwitch": 1}
+    )
+    assert change.fields == {"lightDetectionSwitch": 1}
+
+
+async def test_accepted_speed_is_available_without_a_status_request(cloud, device):
+    device.call_bypassv2_api.return_value = reply({})
+
+    change = await cloud.set_speed("purifier", 2)
+
+    assert change.fields == {"powerSwitch": 1, "workMode": "manual", "manualSpeedLevel": 2}
+    device.call_bypassv2_api.assert_awaited_once_with(
+        "setLevel", {"levelIdx": 0, "manualSpeedLevel": 2, "levelType": "wind"}
+    )
+
+
+async def test_manual_mode_keeps_the_saved_speed(cloud, device):
+    device.call_bypassv2_api.return_value = reply({})
+
+    await cloud.set_mode("purifier", "manual", 3)
+
+    device.call_bypassv2_api.assert_awaited_once_with(
+        "setLevel", {"levelIdx": 0, "manualSpeedLevel": 3, "levelType": "wind"}
+    )
+
+
+async def test_only_efficient_auto_reports_the_room_size(cloud, device):
+    device.call_bypassv2_api.return_value = reply({})
+
+    quiet = await cloud.set_auto("purifier", "quiet", 300)
+    efficient = await cloud.set_auto("purifier", "efficient", 300)
+
+    assert quiet.fields == {"autoPreference.autoPreferenceType": "quiet"}
+    assert efficient.fields == {
+        "autoPreference.autoPreferenceType": "efficient",
+        "autoPreference.roomSize": 300,
+    }
+    device.call_bypassv2_api.assert_awaited_with(
+        "setAutoPreference", {"autoPreference": "efficient", "roomSize": 300}
+    )
+
+
+async def test_rejected_cloud_command_does_not_produce_an_accepted_setting(cloud, device):
+    device.call_bypassv2_api.return_value = reply(code=-11300030)
+
+    with pytest.raises(LevoitError) as error:
+        await cloud.set_mode("purifier", "sleep", 3)
+
+    assert error.value.code == ErrorCode.DEVICE_OFFLINE
+
+
+async def test_timer_is_cancelled_using_its_cloud_id(cloud):
+    # TODO: Mock
+    details = ResponseDeviceDetailsModel(
+        deviceRegion="EU",
+        isOwner=True,
+        deviceName="Test purifier",
+        cid="purifier",
+        connectionType="WiFi",
+        deviceType="LAP-V102S-WEU",
+        type="wifi-air",
+        configModule="ConfigModule",
+    )
+    feature_map = get_purifier(details.deviceType)
+    assert cloud.client is not None
+    assert feature_map is not None
+    cloud.devices["purifier"] = VeSyncAirBaseV2(details, cloud.client, feature_map)
+    with patch.object(VeSync, "async_call_api", new_callable=AsyncMock) as transport:
+        transport.side_effect = [
+            (reply({"timers": [{"id": 27, "remain": 400, "total": 3600, "action": "off"}]}), 200),
+            (reply({}), 200),
+        ]
+        change = await cloud.cancel_timer("purifier")
+
+    payloads = [call.args[2].to_dict()["payload"] for call in transport.await_args_list]
+    assert payloads[0]["method"] == "getTimer"
+    assert payloads[1]["method"] == "delTimerV2"
+    assert payloads[1]["data"] == {"id": 27, "subDeviceNo": 0}
+    assert change.fields == {"timerRemain": 0}
+
+
+async def test_timer_is_not_started_over_an_existing_timer(cloud, device):
+    device.set_timer = AsyncMock(return_value=True)
+    device.call_bypassv2_api.return_value = reply({"timers": [{"id": 27, "remain": 60}]})
+
+    with pytest.raises(LevoitError) as error:
+        await cloud.set_timer("purifier", 1)
+
+    assert error.value.code == ErrorCode.TIMER_ACTIVE
+    device.set_timer.assert_not_awaited()
+
+
+@pytest.fixture
+def history_device(cloud: PurifierCloud) -> None:
+    # TODO: Mock
+    cloud.devices["purifier"] = SimpleNamespace(  # ty: ignore[invalid-assignment]
+        cid="purifier", config_module="ConfigModule", device_region="EU"
+    )
+
+
+@pytest.mark.usefixtures("history_device")
+async def test_four_weeks_are_requested_in_aligned_windows_without_duplicate_points(cloud):
+    end = START + 4 * WEEK
+    with patch.object(VeSync, "async_call_api", new_callable=AsyncMock) as transport:
+        transport.side_effect = [
+            ({"code": 0, "result": {"airQuality": []}}, 200),
+            (
+                {
+                    "code": 0,
+                    "result": {
+                        "airQuality": [
+                            {"timeStamp": START + 2 * WEEK, "pm2p5": 7},
+                            {"timeStamp": START + 2 * WEEK - 900, "pm2p5": -1},
+                            {"timeStamp": START + WEEK + 900, "pm2p5": 0},
+                        ]
+                    },
+                },
+                200,
+            ),
+            (
+                {
+                    "code": 0,
+                    "result": {
+                        "airQuality": [
+                            {"timeStamp": START + 2 * WEEK, "pm2p5": 7},
+                            {"timeStamp": START + 2 * WEEK + 900, "pm2p5": None},
+                        ]
+                    },
+                },
+                200,
+            ),
+            (
+                {
+                    "code": 0,
+                    "result": {
+                        "airQuality": [
+                            {"timeStamp": end, "pm2p5": 3},
+                            {"timeStamp": end + 900, "pm2p5": 10},
+                        ]
+                    },
+                },
+                200,
+            ),
+        ]
+
+        samples = await cloud.history("purifier", START, end)
+
+    assert samples == [(START + WEEK + 900, 0), (START + 2 * WEEK, 7), (end, 3)]
+    calls = [call.args for call in transport.await_args_list]
+    assert [(body["startTime"], body["endTime"]) for _, _, body, _ in calls] == [
+        (START, START + WEEK),
+        (START + WEEK, START + 2 * WEEK),
+        (START + 2 * WEEK, START + 3 * WEEK),
+        (START + 3 * WEEK, end),
+    ]
+    path, method, body, _ = calls[0]
+    assert path == "/cloud/v2/deviceManaged/getHistoricalAirQualityData"
+    assert method == "POST"
+    assert body["cid"] == "purifier"
+    assert body["configModule"] == "ConfigModule"
+    assert body["token"] == "test-token"
+
+
+@pytest.mark.usefixtures("history_device")
+async def test_rejected_history_does_not_appear_as_an_empty_chart(cloud):
+    with patch.object(VeSync, "async_call_api", new_callable=AsyncMock) as transport:
+        transport.return_value = ({"code": -11000017, "msg": "illegal argument"}, 200)
+
+        with pytest.raises(LevoitError, match="could not load air quality history"):
+            await cloud.history("purifier", START, START + 86_400)

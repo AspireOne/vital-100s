@@ -1,0 +1,202 @@
+"""Request and response bodies of the HTTP API."""
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel
+from pydantic.alias_generators import to_camel
+
+from .errors import ErrorCode
+from .vesync import FAN_SPEEDS, MAX_TIMER_HOURS
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        validate_by_name=True,
+        serialize_by_alias=True,
+        frozen=True,
+    )
+
+
+class FanMode(StrEnum):
+    MANUAL = "manual"
+    AUTO = "auto"
+    SLEEP = "sleep"
+    PET = "pet"
+
+
+class AutoProfile(StrEnum):
+    DEFAULT = "default"
+    QUIET = "quiet"
+    EFFICIENT = "efficient"
+
+
+class Setting(StrEnum):
+    """A setting that a command changes, as named in `PurifierStatus`."""
+
+    POWER = "power"
+    MODE = "mode"
+    MANUAL_SPEED = "manualSpeed"
+    AUTO_PROFILE = "autoProfile"
+    ROOM_SIZE_SQFT = "roomSizeSqft"
+    DISPLAY = "display"
+    LIGHT_DETECTION = "lightDetection"
+    CHILD_LOCK = "childLock"
+    TIMER = "timer"
+    FILTER_LIFE_PERCENT = "filterLifePercent"
+
+
+class ApiError(ApiModel):
+    code: ErrorCode
+    message: str = Field(description="Explanation suitable for display.")
+
+
+class Device(ApiModel):
+    id: str = Field(description="VeSync CID of the purifier.")
+    name: str
+    model: str = Field(description="VeSync model code, including the regional suffix.")
+
+
+class SignedOut(ApiModel):
+    status: Literal["signed_out"]
+
+
+class Connecting(ApiModel):
+    """A saved session is being resumed after the server started."""
+
+    status: Literal["connecting"]
+    error: ApiError | None = Field(description="Why the latest attempt failed, if it did.")
+
+
+class SignedIn(ApiModel):
+    status: Literal["signed_in"]
+    devices: list[Device]
+
+
+class Session(RootModel[SignedOut | Connecting | SignedIn]):
+    root: SignedOut | Connecting | SignedIn = Field(discriminator="status")
+
+
+class SignInRequest(ApiModel):
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+    country_code: str = Field(
+        pattern="^[A-Z]{2}$",
+        description="Account country in ISO 3166-1 alpha-2 format.",
+    )
+
+
+class Countdown(ApiModel):
+    remaining_seconds: int = Field(description="Seconds left at `measuredAt`.")
+    measured_at: datetime
+
+
+class PurifierStatus(ApiModel):
+    """The purifier's status, with accepted commands applied.
+
+    A null value means VeSync did not report the field or reported an unknown value.
+    """
+
+    power: bool
+    mode: FanMode | None
+    manual_speed: int | None = Field(description="Speed saved for Manual mode.")
+    fan_speed: int | None = Field(
+        description="Speed reported by the fan. Standby and automatic modes can report values "
+        f"outside 1–{max(FAN_SPEEDS)}.",
+    )
+    pm25: int | None = Field(description="PM2.5 in µg/m³.")
+    pm1: int | None = Field(description="PM1 in µg/m³.")
+    pm10: int | None = Field(description="PM10 in µg/m³.")
+    air_quality_level: int | None = Field(description="Levoit's indicator, from 1 (very good).")
+    air_quality_percent: int | None
+    filter_life_percent: int | None
+    display: bool | None = Field(description="Whether the display lights setting is on.")
+    display_lit: bool | None = Field(description="Whether the panel is lit right now.")
+    light_detection: bool | None
+    ambient_light: int | None = Field(
+        description="Light sensor state. 0 means no light, 1 means light. Others are unknown.",
+    )
+    child_lock: bool | None
+    auto_profile: AutoProfile | None
+    room_size_sqft: int | None = Field(description="Room size used by Efficient Auto.")
+    timer: Countdown | None = Field(description="Off timer. Zero seconds means no timer.")
+    efficient_high_speed: Countdown | None = Field(
+        description="Initial high-speed phase of Efficient Auto.",
+    )
+    error_code: int | None = Field(description="Device fault code. 0 means no fault.")
+    schedule_count: int | None
+    filter_cover_open: bool | None
+    fan_rotate_angle: int | None
+
+
+class PendingSetting(ApiModel):
+    setting: Setting
+    accepted_at: datetime
+
+
+class ExpiredSettings(ApiModel):
+    """Accepted settings that VeSync still reported differently after the grace period."""
+
+    settings: list[Setting]
+    at: datetime
+
+
+class DeviceState(ApiModel):
+    device: Device
+    status: PurifierStatus | None = Field(description="Null until the first status read.")
+    read_at: datetime | None = Field(description="When the server received `raw`.")
+    pending: list[PendingSetting] = Field(
+        description="Accepted settings shown in `status` that VeSync does not report yet.",
+    )
+    expired: ExpiredSettings | None = Field(
+        description="Set when VeSync kept reporting the previous settings. Cleared by the next "
+        "accepted command.",
+    )
+    error: ApiError | None = Field(description="Why the latest status read failed, if it did.")
+    raw: dict[str, JsonValue] | None = Field(
+        description="Latest status response from VeSync, without accepted commands applied.",
+    )
+
+
+class Switch(ApiModel):
+    on: bool
+
+
+class ModeRequest(ApiModel):
+    mode: FanMode
+
+
+class ManualSpeedRequest(ApiModel):
+    speed: int = Field(ge=min(FAN_SPEEDS), le=max(FAN_SPEEDS))
+
+
+class AutoPreferenceRequest(ApiModel):
+    profile: AutoProfile
+    room_size_sqft: int = Field(gt=0, description="Used by Efficient Auto.")
+
+
+class TimerRequest(ApiModel):
+    hours: int = Field(ge=1, le=MAX_TIMER_HOURS)
+
+
+class Pm25Sample(ApiModel):
+    at: datetime
+    pm25: int = Field(description="PM2.5 in µg/m³.")
+
+
+class AirQualityHistory(ApiModel):
+    start: datetime
+    end: datetime = Field(description="The latest full hour. VeSync rejects partial hours.")
+    interval_seconds: int = Field(description="Spacing of readings. Larger gaps mean missing data.")
+    samples: list[Pm25Sample]
+
+
+class Firmware(ApiModel):
+    current: str | None
+    latest: str | None
+
+
+class Health(ApiModel):
+    status: Literal["ok"]
