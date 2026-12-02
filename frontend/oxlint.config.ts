@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-// Explicit rules, grouped by scope. Adapted from the Optia Vision Trainer frontend.
+// Explicit rules, grouped by scope.
 export default defineConfig({
   categories: {
     correctness: "off",

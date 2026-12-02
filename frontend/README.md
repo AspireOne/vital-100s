@@ -3,7 +3,7 @@
 React single-page app for the purifier dashboard, meant to be installed as a PWA on phones
 and PCs. It talks only to the [backend](../backend/README.md).
 
-The stack and tooling follow the Optia Vision Trainer frontend: React Router in SPA mode,
+The stack: React Router in SPA mode,
 Vite, TypeScript 7, TanStack Query, openapi-fetch, Tailwind CSS with daisyUI, Oxlint,
 Oxfmt and Knip.
 

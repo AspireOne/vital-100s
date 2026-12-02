@@ -11,7 +11,6 @@ type TooltipProps = {
 
 /**
  * Shows on hover and keyboard focus, and toggles on tap, which Radix does not do by itself.
- * Adapted from the Optia Vision Trainer frontend.
  */
 export function Tooltip({ content, children }: TooltipProps) {
   const [open, setOpen] = useState(false);
