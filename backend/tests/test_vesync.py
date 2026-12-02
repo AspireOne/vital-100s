@@ -121,7 +121,7 @@ async def test_manual_mode_keeps_the_saved_speed(cloud, device):
 async def test_only_efficient_auto_reports_the_room_size(cloud, device):
     device.call_bypassv2_api.return_value = reply({})
 
-    quiet = await cloud.set_auto("purifier", "quiet", 300)
+    quiet = await cloud.set_auto("purifier", "quiet", None)
     efficient = await cloud.set_auto("purifier", "efficient", 300)
 
     assert quiet.fields == {"autoPreference.autoPreferenceType": "quiet"}
@@ -130,7 +130,7 @@ async def test_only_efficient_auto_reports_the_room_size(cloud, device):
         "autoPreference.roomSize": 300,
     }
     device.call_bypassv2_api.assert_awaited_with(
-        "setAutoPreference", {"autoPreference": "efficient", "roomSize": 300}
+        "setAutoPreference", {"autoPreferenceType": "efficient", "roomSize": 300}
     )
 
 

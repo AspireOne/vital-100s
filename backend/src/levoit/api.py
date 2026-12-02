@@ -15,6 +15,7 @@ from .models import (
     ApiError,
     AutoPreferenceRequest,
     DeviceState,
+    EfficientAutoPreference,
     Firmware,
     Health,
     ManualSpeedRequest,
@@ -161,9 +162,13 @@ async def set_auto_preference(
     body: AutoPreferenceRequest,
     service: Service,
 ) -> DeviceState:
+    preference = body.root
+    room_size = (
+        preference.room_size_sqft if isinstance(preference, EfficientAutoPreference) else None
+    )
     return await service.command(
         device_id,
-        lambda _: service.cloud.set_auto(device_id, body.profile, body.room_size_sqft),
+        lambda _: service.cloud.set_auto(device_id, preference.profile, room_size),
     )
 
 

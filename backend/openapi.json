@@ -1797,6 +1797,7 @@
             "type": "array"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "start",
@@ -1815,6 +1816,7 @@
             "description": "Explanation suitable for display."
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "code",
@@ -1822,21 +1824,22 @@
         ]
       },
       "AutoPreferenceRequest": {
-        "properties": {
-          "profile": {
-            "$ref": "#/components/schemas/AutoProfile"
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EfficientAutoPreference"
           },
-          "roomSizeSqft": {
-            "type": "integer",
-            "exclusiveMinimum": 0.0,
-            "description": "Used by Efficient Auto."
+          {
+            "$ref": "#/components/schemas/FixedAutoPreference"
           }
-        },
-        "type": "object",
-        "required": [
-          "profile",
-          "roomSizeSqft"
-        ]
+        ],
+        "discriminator": {
+          "propertyName": "profile",
+          "mapping": {
+            "default": "#/components/schemas/FixedAutoPreference",
+            "efficient": "#/components/schemas/EfficientAutoPreference",
+            "quiet": "#/components/schemas/FixedAutoPreference"
+          }
+        }
       },
       "AutoProfile": {
         "type": "string",
@@ -1864,6 +1867,7 @@
             "description": "Why the latest attempt failed, if it did."
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "status",
@@ -1882,6 +1886,7 @@
             "format": "date-time"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "remainingSeconds",
@@ -1902,6 +1907,7 @@
             "description": "VeSync model code, including the regional suffix."
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
@@ -1981,6 +1987,7 @@
             "description": "Latest status response from VeSync, without accepted commands applied."
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "device",
@@ -1990,6 +1997,25 @@
           "expired",
           "error",
           "raw"
+        ]
+      },
+      "EfficientAutoPreference": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "const": "efficient"
+          },
+          "roomSizeSqft": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "description": "Sets how long the initial high-speed phase runs."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "profile",
+          "roomSizeSqft"
         ]
       },
       "ErrorCode": {
@@ -2021,6 +2047,7 @@
             "format": "date-time"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "settings",
@@ -2060,11 +2087,29 @@
             ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "current",
           "latest"
         ]
+      },
+      "FixedAutoPreference": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "enum": [
+              "default",
+              "quiet"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "description": "A profile that does not use the room size."
       },
       "HTTPValidationError": {
         "properties": {
@@ -2084,6 +2129,7 @@
             "const": "ok"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "status"
@@ -2098,6 +2144,7 @@
             "minimum": 1.0
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "speed"
@@ -2109,6 +2156,7 @@
             "$ref": "#/components/schemas/FanMode"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "mode"
@@ -2124,6 +2172,7 @@
             "format": "date-time"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "setting",
@@ -2141,6 +2190,7 @@
             "description": "PM2.5 in µg/m³."
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "at",
@@ -2386,6 +2436,7 @@
             ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "power",
@@ -2467,6 +2518,7 @@
             "description": "Account country in ISO 3166-1 alpha-2 format."
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "email",
@@ -2487,6 +2539,7 @@
             "type": "array"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "status",
@@ -2500,6 +2553,7 @@
             "const": "signed_out"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "status"
@@ -2511,6 +2565,7 @@
             "type": "boolean"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "on"
@@ -2524,6 +2579,7 @@
             "minimum": 1.0
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "hours"

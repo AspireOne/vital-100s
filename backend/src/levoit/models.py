@@ -17,6 +17,8 @@ class ApiModel(BaseModel):
         validate_by_name=True,
         serialize_by_alias=True,
         frozen=True,
+        # Reject unknown request fields instead of silently dropping them.
+        extra="forbid",
     )
 
 
@@ -172,9 +174,21 @@ class ManualSpeedRequest(ApiModel):
     speed: int = Field(ge=min(FAN_SPEEDS), le=max(FAN_SPEEDS))
 
 
-class AutoPreferenceRequest(ApiModel):
-    profile: AutoProfile
-    room_size_sqft: int = Field(gt=0, description="Used by Efficient Auto.")
+class EfficientAutoPreference(ApiModel):
+    profile: Literal[AutoProfile.EFFICIENT]
+    room_size_sqft: int = Field(
+        gt=0, description="Sets how long the initial high-speed phase runs."
+    )
+
+
+class FixedAutoPreference(ApiModel):
+    """A profile that does not use the room size."""
+
+    profile: Literal[AutoProfile.DEFAULT, AutoProfile.QUIET]
+
+
+class AutoPreferenceRequest(RootModel[EfficientAutoPreference | FixedAutoPreference]):
+    root: EfficientAutoPreference | FixedAutoPreference = Field(discriminator="profile")
 
 
 class TimerRequest(ApiModel):

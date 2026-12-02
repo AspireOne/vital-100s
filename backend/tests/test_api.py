@@ -99,6 +99,8 @@ def test_command_returns_the_accepted_state(signed_in, cloud):
         ("manual-speed", {"speed": 5}),
         ("mode", {"mode": "turbo"}),
         ("auto-preference", {"profile": "efficient", "roomSizeSqft": 0}),
+        ("auto-preference", {"profile": "efficient"}),
+        ("auto-preference", {"profile": "quiet", "roomSizeSqft": 300}),
     ],
 )
 def test_invalid_commands_are_not_sent(signed_in, cloud, path, body):
@@ -170,3 +172,17 @@ def test_committed_openapi_document_is_current():
     assert OPENAPI_FILE.read_text(encoding="utf-8") == document(), (
         "Run `uv run python -m levoit.openapi` and commit openapi.json."
     )
+
+
+def test_only_efficient_auto_takes_a_room_size(signed_in, cloud):
+    quiet = signed_in.put(f"{DEVICE_URL}/auto-preference", json={"profile": "quiet"})
+    efficient = signed_in.put(
+        f"{DEVICE_URL}/auto-preference", json={"profile": "efficient", "roomSizeSqft": 320}
+    )
+
+    assert quiet.status_code == 200
+    assert efficient.json()["status"]["roomSizeSqft"] == 320
+    assert [data for _, data in cloud.sent] == [
+        {"autoPreferenceType": "quiet", "roomSize": 600},
+        {"autoPreferenceType": "efficient", "roomSize": 320},
+    ]

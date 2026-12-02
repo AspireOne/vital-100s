@@ -20,6 +20,8 @@ MODEL_PREFIX = "LAP-V102S"
 MODES = ("manual", "auto", "sleep", "pet")
 AUTO_PROFILES = ("default", "quiet", "efficient")
 FAN_SPEEDS = (1, 2, 3, 4)
+# setAutoPreference carries a room size, as pyvesync sends it, even for profiles that ignore it.
+IGNORED_ROOM_SIZE_SQFT = 600
 MAX_TIMER_HOURS = 24
 SECONDS_PER_HOUR = 3600
 HISTORY_SAMPLE_SECONDS = 15 * 60
@@ -328,17 +330,25 @@ class PurifierCloud:
             {"powerSwitch": 1, "workMode": "manual", "manualSpeedLevel": speed},
         )
 
-    async def set_auto(self, device_id: str, profile: str, room_size_sqft: int) -> Change:
-        if profile not in AUTO_PROFILES or room_size_sqft <= 0:
-            raise ValueError("Unsupported Auto profile or room size")
+    async def set_auto(self, device_id: str, profile: str, room_size_sqft: int | None) -> Change:
+        """Set the Auto profile. Only Efficient takes a room size."""
+        if profile not in AUTO_PROFILES:
+            raise ValueError(f"Unsupported Auto profile {profile!r}")
         fields: dict[str, int | str] = {"autoPreference.autoPreferenceType": profile}
-        # Only Efficient Auto uses the room size, so only it reports the new one.
         if profile == "efficient":
+            if room_size_sqft is None or room_size_sqft <= 0:
+                raise ValueError("Efficient Auto needs a positive room size")
             fields["autoPreference.roomSize"] = room_size_sqft
+        elif room_size_sqft is None:
+            # The purifier keeps its stored room size for other profiles, whatever is sent.
+            room_size_sqft = IGNORED_ROOM_SIZE_SQFT
+        else:
+            raise ValueError("Only Efficient Auto takes a room size")
+        # Firmware 2.0.00 rejects pyvesync's `autoPreference` key with code -1.
         return await self._write(
             device_id,
             "setAutoPreference",
-            {"autoPreference": profile, "roomSize": room_size_sqft},
+            {"autoPreferenceType": profile, "roomSize": room_size_sqft},
             fields,
         )
 

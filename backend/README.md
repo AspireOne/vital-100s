@@ -79,7 +79,11 @@ These observations come from a Vital 100S on VeSync's EU service.
   for this model: `getTimer` (`11030000`) and `addTimerV2` with a `tmgEvt` payload
   (`11000000`). `getTimerV2`, `addTimerV2` with `startAct` and `total`, and `delTimerV2`
   with the listed ID work.
-- **Room size** is sent in square feet.
+- **Auto preferences need `autoPreferenceType`.** Firmware 2.0.00 rejects pyvesync's
+  `setAutoPreference` payload (`autoPreference`) with code `-1`, and accepts
+  `{autoPreferenceType, roomSize}`. The room size is in square feet. Only Efficient
+  Auto stores it; other profiles keep the stored size whatever the request sends.
+  Status confirmed profile changes after 30 seconds to 2 minutes.
 - **Firmware revisions differ** in which status fields they report. Fields the server
   does not recognize appear only in `raw`.
 - The official app is still needed for recurring schedules and firmware installation.
