@@ -51,39 +51,7 @@ described with OpenAPI 3.2's `itemSchema`, which openapi-typescript does not rea
 stream's response type generates as `unknown`. Each event's data is a JSON `DeviceState`,
 which is generated as a named schema.
 
-## VeSync behavior
+## VeSync
 
-These observations come from a Vital 100S on VeSync's EU service.
-
-- **Status lags behind accepted commands.** VeSync can accept a command, and the fan can
-  change, while status reads still show the previous setting. The status snapshot has no
-  device timestamp and was observed to refresh about every three minutes
-  ([measurements](https://github.com/home-assistant/core/issues/192578)). The server
-  therefore shows an accepted setting for up to 200 seconds while reads still report the
-  previous value. A different new value from VeSync replaces it immediately. During that
-  window, an external change back to the previous value can look like an old snapshot.
-  `DeviceState.raw` always holds the unmodified response.
-- **History needs whole hours.** `getHistoricalAirQualityData` rejected ranges that end
-  partway through an hour. Hour-aligned Unix timestamps returned 15-minute PM2.5
-  readings. Negative values mark missing readings. Longer ranges are requested in
-  week-sized windows. How far back VeSync keeps these readings is not verified. On
-  2 December 2026, a four-week request returned readings from 20 November 03:00 UTC. The
-  earliest reading did not move between two checks about a day apart, so it is probably
-  when the purifier started reporting, not a retention limit.
-- **Daily averages** are available separately through `getAirPurifierDailyData`. The
-  15-minute history shows better when air quality changes.
-- **Light detection controls the display.** While it is on, `setDisplay` fails with
-  code `11017000` ("not supported"). After turning light detection off, the purifier
-  can take several seconds to accept display changes.
-- **Timers need the V2 requests.** Firmware 2.0.00 rejects pyvesync's timer requests
-  for this model: `getTimer` (`11030000`) and `addTimerV2` with a `tmgEvt` payload
-  (`11000000`). `getTimerV2`, `addTimerV2` with `startAct` and `total`, and `delTimerV2`
-  with the listed ID work.
-- **Auto preferences need `autoPreferenceType`.** Firmware 2.0.00 rejects pyvesync's
-  `setAutoPreference` payload (`autoPreference`) with code `-1`, and accepts
-  `{autoPreferenceType, roomSize}`. The room size is in square feet. Only Efficient
-  Auto stores it; other profiles keep the stored size whatever the request sends.
-  Status confirmed profile changes after 30 seconds to 2 minutes.
-- **Firmware revisions differ** in which status fields they report. Fields the server
-  does not recognize appear only in `raw`.
-- The official app is still needed for recurring schedules and firmware installation.
+[`VESYNC.md`](VESYNC.md) lists what the backend exposes, the VeSync requests it relies on,
+their observed behavior, and what is still missing.
