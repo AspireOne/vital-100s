@@ -242,3 +242,23 @@ async def test_status_is_polled_only_while_watched(signed_in, cloud):
     reads = cloud.status_reads
     await asyncio.sleep(FAST_POLL_SECONDS * 5)
     assert cloud.status_reads == reads
+
+
+async def test_late_failure_from_an_ended_session_keeps_the_new_session(signed_in, cloud):
+    await signed_in.refresh(DEVICE.id)
+    release = asyncio.Event()
+
+    async def stalled_command(_):
+        await release.wait()
+        raise VeSyncTokenError("the previous session's token")
+
+    command = asyncio.create_task(signed_in.command(DEVICE.id, stalled_command))
+    await asyncio.sleep(0)
+    await signed_in.sign_in("me@example.invalid", PASSWORD, "CZ")
+    release.set()
+
+    with pytest.raises(LevoitError):
+        await command
+    await asyncio.sleep(FAST_POLL_SECONDS)
+
+    assert isinstance(signed_in.session().root, SignedIn)

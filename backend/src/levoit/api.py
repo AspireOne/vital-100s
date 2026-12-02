@@ -1,6 +1,7 @@
 """HTTP routes. The service owns behavior; routes only translate HTTP."""
 
 from collections.abc import AsyncIterable
+from contextlib import aclosing
 from http import HTTPStatus
 from typing import Annotated, Any
 
@@ -112,8 +113,10 @@ async def watch_device(
     device_id: Annotated[str, Depends(watched_device)],
     service: Service,
 ) -> AsyncIterable[DeviceState]:
-    async for state in service.watch(device_id):
-        yield state
+    # Closing explicitly stops the watch as soon as the client disconnects.
+    async with aclosing(service.watch(device_id)) as states:
+        async for state in states:
+            yield state
 
 
 @devices.post("/refresh")

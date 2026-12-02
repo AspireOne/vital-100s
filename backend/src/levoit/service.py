@@ -7,7 +7,7 @@ yet. Status is polled only while at least one client watches the purifier.
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -175,6 +175,8 @@ class PurifierService:
         self.token_file = token_file
         self.poll_seconds = poll_seconds
         self._signed_in = False
+        # Counts sessions, so a late failure from an ended session cannot end the next one.
+        self._generation = 0
         self._restorer: asyncio.Task[None] | None = None
         self._restore_error: LevoitError | None = None
         self._ending: asyncio.Task[None] | None = None
@@ -270,7 +272,7 @@ class PurifierService:
         current, latest = await self._call(self.cloud.firmware(device_id))
         return Firmware(current=current, latest=latest)
 
-    async def watch(self, device_id: str) -> AsyncIterator[DeviceState]:
+    async def watch(self, device_id: str) -> AsyncGenerator[DeviceState]:
         """Yield the purifier's state now and after every change, until sign-out."""
         purifier = self._purifier(device_id)
         changes: asyncio.Queue[None] = asyncio.Queue(maxsize=1)
@@ -300,6 +302,7 @@ class PurifierService:
 
     async def _call[T](self, operation: Awaitable[T]) -> T:
         """Await a VeSync operation and translate its failure into a `LevoitError`."""
+        generation = self._generation
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
                 return await operation
@@ -309,7 +312,11 @@ class PurifierService:
                 raise
             if error is not failure:
                 LOGGER.warning("VeSync request failed (%s)", type(failure).__name__)
-            if error.code == ErrorCode.SIGNED_OUT and self._signed_in:
+            if (
+                error.code == ErrorCode.SIGNED_OUT
+                and self._signed_in
+                and generation == self._generation
+            ):
                 self._expire_session()
             if error is failure:
                 raise
@@ -389,6 +396,7 @@ class PurifierService:
         }
         for purifier in self._purifiers.values():
             purifier.poller = asyncio.create_task(self._poll(purifier))
+        self._generation += 1
         self._signed_in = True
 
     def _expire_session(self) -> None:
