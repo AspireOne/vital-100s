@@ -42,6 +42,7 @@ def create_app(service: PurifierService) -> FastAPI:
                 routes=app.routes,
             )
             _drop_generated_titles(schema)
+            _describe_streams_as_text(schema)
             app.openapi_schema = schema
         return app.openapi_schema
 
@@ -59,3 +60,17 @@ def _drop_generated_titles(schema: dict[str, Any]) -> None:
         for operation in path.values():
             for parameter in operation.get("parameters", []):
                 parameter.get("schema", {}).pop("title", None)
+
+
+def _describe_streams_as_text(schema: dict[str, Any]) -> None:
+    """Replace FastAPI's `itemSchema` for event streams, which only OpenAPI 3.2 allows.
+
+    The document is OpenAPI 3.1, so a stream's body is described as text. The operation
+    description names the schema of each event's data.
+    """
+    for path in schema.get("paths", {}).values():
+        for operation in path.values():
+            for response in operation.get("responses", {}).values():
+                for media in response.get("content", {}).values():
+                    if media.pop("itemSchema", None) is not None:
+                        media["schema"] = {"type": "string"}

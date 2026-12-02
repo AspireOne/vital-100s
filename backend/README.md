@@ -46,10 +46,10 @@ uv run python -m levoit.openapi
 
 A test fails while the committed document is out of date.
 
-The document is OpenAPI 3.1. The status stream (`/api/devices/{deviceId}/events`) is
-described with OpenAPI 3.2's `itemSchema`, which openapi-typescript does not read, so the
-stream's response type generates as `unknown`. Each event's data is a JSON `DeviceState`,
-which is generated as a named schema.
+The document is OpenAPI 3.1, because openapi-typescript does not support 3.2. FastAPI
+describes event streams with 3.2's `itemSchema`, so the app replaces it: the status stream
+(`/api/devices/{deviceId}/events`) is described as text, and its description says that
+each event's data is a JSON `DeviceState`.
 
 ## VeSync
 
