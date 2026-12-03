@@ -37,6 +37,9 @@ request and response schemas.
 | `POST {device}/timer` | Start an off timer of 1–24 hours | `getTimerV2`, `addTimerV2` |
 | `DELETE {device}/timer` | Cancel the off timer | `getTimerV2`, `delTimerV2` |
 | `GET {device}/schedules` | Read saved schedules, including disabled ones | `getSchedulesV3` |
+| `POST {device}/schedules` | Create a fixed-time schedule | `addScheduleV3` |
+| `PATCH {device}/schedules/{scheduleId}` | Enable, disable or edit a schedule | `getSchedulesV3`, `updScheduleV3` |
+| `DELETE {device}/schedules/{scheduleId}` | Delete an unlocked schedule | `getSchedulesV3`, `delScheduleV3` |
 | `POST {device}/filter-reset` | Set filter life to 100% | `resetFilter` |
 | `GET {device}/history` | 15-minute PM2.5 readings, up to 4 weeks | `getHistoricalAirQualityData` |
 | `GET {device}/firmware` | Installed and latest firmware versions | Firmware list |
@@ -51,6 +54,8 @@ request and response schemas.
 | `/cloud/v1/deviceManaged/devices` | Device list (through pyvesync) | Works |
 | `/cloud/v2/deviceManaged/getFirmwareUpdateInfoList` | Firmware versions (through pyvesync) | Works. The dashboard limits firmware to version checks. |
 | `/cloud/v1/deviceManaged/deviceInfo` | Device details, including firmware component versions | Verified. [Sleep settings](#sleep-settings). |
+| `/cloud/v3/deviceManaged/configurationsV3` | Read air-quality alerts and cleaning reminders | Verified. [Notifications](#notifications). |
+| `/cloud/v1/deviceManaged/updateDevice` | Write notification settings through `extProperties` | Found in the app. [Notifications](#notifications). |
 | `/cloud/v2/deviceManaged/getHistoricalAirQualityData` | 15-minute PM2.5 readings | Works; used |
 | `/cloud/v2/deviceManaged/getAirPurifierDailyData` | Daily PM2.5 and purifier runtime | Verified. [Deliberately skipped](#daily-air-quality-and-runtime). |
 
@@ -65,6 +70,19 @@ values (`HH:mm`). The tested purifier returned null for the other sensor average
 We chose to leave this endpoint out. On all 12 days compared, its PM2.5 average matched
 the mean of the existing 15-minute readings for the same local day, rounded to the
 nearest whole µg/m³. The additional runtime data was outside the owner's needs.
+
+#### Notifications
+
+`POST /cloud/v3/deviceManaged/configurationsV3` with `method: "configurationsV3"` and
+`cid` returned the two settings in `result.extension`. The app updates them with
+`POST /cloud/v1/deviceManaged/updateDevice`, `method: "updateDevice"`, `cid`,
+`configModule` and `extProperties`. It sends the property being changed:
+
+- `airQualityChangeNty` is 0 for off and 1 for on.
+- `filterReminderFrequency` has `frequencyType` and `value`. The app offers a weekly
+  interval of 2, 3 or 4 weeks, or 0 to turn reminders off.
+
+The dashboard leaves alerts and reminders to the official app.
 
 ### Device requests
 
@@ -103,10 +121,15 @@ Each fixed-time schedule has `type: 0`, `tmgEvt.clkSec` (seconds after local mid
 and `repeat` (zero for once, bits 1–7 for Monday–Sunday). Each `startAct` entry has
 `type`, `num` and `act`. For channel `num: 0`, `powerSwitch` and `screenSwitch` use 0
 and 1, and `workMode` takes a mode string such as `"auto"`.
+The app's action serializer puts Manual speed in the work-mode action as
+`params: {manualSpeedLevel}`.
 
 The app's V3 schedule editor uses `addScheduleV3` with a schedule object without an ID,
 `updScheduleV3` with the full object and its ID, and `delScheduleV3` with `{id}`.
-All three returned `{id}` when tested with a disabled temporary schedule.
+All three returned `{id}` when tested with a disabled temporary schedule. The update
+endpoint re-reads the schedule before changing it, so editing its time or repeat days
+keeps any existing actions and fields. VeSync's `delLock` protects a schedule from
+deletion.
 Other schedule types in the app include sunrise or sunset (`type: 1` with `sunEvt`),
 away (`2`), awake (`3`) and sleep (`4`). These need live verification on the Vital 100S.
 
@@ -119,8 +142,11 @@ It sends the whole object even when changing only `sleepPreferenceType` (`defaul
 fan speeds and durations. Speed 0 is Minimum and 1–4 are the usual steps. During sleep,
 5 selects Auto. After waking, the purifier either goes to standby or runs in Manual,
 Auto or Pet mode. The app limits the preparation stages to 3 hours 59 minutes each
-and the sleep stage to 11 hours 59 minutes. Writes have been tested with a mock VeSync
-transport.
+and the sleep stage to 11 hours 59 minutes. VeSync accepted a write changing the saved
+sleep duration by one minute while Default was selected, but status still showed the
+old duration after 3½ minutes. VeSync accepted restoration and status confirmed the
+original settings with Default still selected. Behavior with Custom selected is
+unverified on the live device.
 
 The app shows Custom Sleep for the EU Vital 100S when both `mcuFw` is above `1.0.02`
 and `mainFw` is above `1.0.01`. It reads those versions at
@@ -190,6 +216,6 @@ and `fanRotateAngle`. Firmware 2.0.00 reports none of them.
 
 | Capability | Known so far | Needed |
 | --- | --- | --- |
-| Schedule editing | [V3 schedule contracts](#schedules) identified. The dashboard lists saved schedules. | Implement and verify the schedule editor. |
+| Advanced schedule types | The shared editor models sunrise, sunset, away, awake and sleep schedules. | Confirm which the EU Vital 100S presents in its editor. |
 | Device setup and management | Wi-Fi pairing, renaming, sharing and removal happen in the app. | Not planned. |
 | Other app features | Not inventoried. | Decompiling the app. |

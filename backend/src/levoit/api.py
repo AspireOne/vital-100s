@@ -21,6 +21,9 @@ from .models import (
     ManualSpeedRequest,
     ModeRequest,
     Schedule,
+    ScheduleCreate,
+    ScheduleId,
+    SchedulePatch,
     Session,
     SignInRequest,
     SleepPreference,
@@ -71,6 +74,7 @@ def get_service(request: Request) -> PurifierService:
 
 Service = Annotated[PurifierService, Depends(get_service)]
 DeviceId = Annotated[str, Path(alias="deviceId", description="VeSync CID of the purifier.")]
+ScheduleKey = Annotated[int, Path(alias="scheduleId", description="VeSync schedule ID.")]
 
 router = APIRouter()
 devices = APIRouter(prefix="/devices/{deviceId}", responses=error_responses(*DEVICE_ERRORS))
@@ -226,6 +230,36 @@ async def cancel_timer(device_id: DeviceId, service: Service) -> DeviceState:
 async def get_schedules(device_id: DeviceId, service: Service) -> list[Schedule]:
     """All saved purifier schedules, including disabled ones."""
     return await service.schedules(device_id)
+
+
+@devices.post("/schedules", status_code=HTTPStatus.CREATED)
+async def create_schedule(
+    device_id: DeviceId, body: ScheduleCreate, service: Service
+) -> ScheduleId:
+    """Create a fixed-time purifier schedule."""
+    return ScheduleId(id=await service.create_schedule(device_id, body))
+
+
+@devices.patch(
+    "/schedules/{scheduleId}",
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=error_responses(ErrorCode.SCHEDULE_MISSING, ErrorCode.SCHEDULE_UNEDITABLE),
+)
+async def update_schedule(
+    device_id: DeviceId, schedule_id: ScheduleKey, body: SchedulePatch, service: Service
+) -> None:
+    """Change a schedule while keeping the fields it already has."""
+    await service.update_schedule(device_id, schedule_id, body)
+
+
+@devices.delete(
+    "/schedules/{scheduleId}",
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=error_responses(ErrorCode.SCHEDULE_MISSING, ErrorCode.SCHEDULE_UNEDITABLE),
+)
+async def delete_schedule(device_id: DeviceId, schedule_id: ScheduleKey, service: Service) -> None:
+    """Delete an unlocked schedule."""
+    await service.delete_schedule(device_id, schedule_id)
 
 
 @devices.post("/filter-reset", description="Sets filter life to 100% after a replacement.")

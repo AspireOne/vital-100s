@@ -170,6 +170,57 @@ def test_schedules_expose_disabled_entries_and_preserve_ve_sync_fields(signed_in
     ]
 
 
+def test_fixed_time_schedule_can_be_added_and_removed_independently(signed_in, cloud):
+    original = cloud.schedule_rows[1].copy()
+    created = signed_in.post(
+        f"{DEVICE_URL}/schedules",
+        json={
+            "enabled": False,
+            "clockSeconds": 8 * 3600,
+            "repeat": 2,
+            "behavior": {"on": True, "mode": "manual", "manualSpeed": 3, "display": False},
+        },
+    )
+
+    assert created.status_code == 201
+    schedule_id = created.json()["id"]
+    method, payload = cloud.sent[0]
+    assert method == "addScheduleV3"
+    assert "id" not in payload
+    assert payload["startAct"] == [
+        {"type": "powerSwitch", "num": 0, "act": 1},
+        {"type": "workMode", "num": 0, "act": "manual", "params": {"manualSpeedLevel": 3}},
+        {"type": "screenSwitch", "num": 0, "act": 0},
+    ]
+    assert signed_in.delete(f"{DEVICE_URL}/schedules/{schedule_id}").status_code == 204
+    assert cloud.schedule_rows == {1: original}
+
+
+def test_schedule_edit_preserves_unedited_ve_sync_fields(signed_in, cloud):
+    original = cloud.schedule_rows[1]
+    original["startAct"].append({"type": "futureControl", "num": 0, "act": "saved"})
+    original["name"] = "Morning"
+
+    response = signed_in.patch(
+        f"{DEVICE_URL}/schedules/1", json={"clockSeconds": 2 * 3600, "enabled": True}
+    )
+
+    assert response.status_code == 204
+    assert cloud.sent == [
+        ("updScheduleV3", {**original, "tmgEvt": {"clkSec": 2 * 3600}, "enabled": True})
+    ]
+
+
+def test_schedule_locked_by_ve_sync_cannot_be_deleted(signed_in, cloud):
+    cloud.schedule_rows[1]["delLock"] = True
+
+    response = signed_in.delete(f"{DEVICE_URL}/schedules/1")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == ErrorCode.SCHEDULE_UNEDITABLE
+    assert cloud.sent == []
+
+
 def test_sleep_preference_updates_all_changed_fields_with_one_pending_setting(signed_in, cloud):
     reported = sleep_fields()
     cloud.fields["sleepPreference"] = {**reported, "unrecognizedField": 99}

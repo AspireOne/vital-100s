@@ -6,7 +6,7 @@ from pyvesync.utils.errors import VeSyncServerError, VeSyncTokenError
 
 from levoit import accepted
 from levoit.errors import ErrorCode, LevoitError
-from levoit.models import Connecting, Setting, SignedIn, SignedOut
+from levoit.models import Connecting, SchedulePatch, Setting, SignedIn, SignedOut
 from levoit.service import PurifierService
 
 from .fakes import DEVICE, PASSWORD, FakeCloud
@@ -281,6 +281,33 @@ async def test_queued_command_is_not_sent_after_its_session_ended(signed_in, clo
         await queued
     assert error.value.code == ErrorCode.SIGNED_OUT
     assert [method for method, _ in cloud.sent if method == "setChildLock"] == []
+
+
+async def test_schedule_edit_cannot_write_after_its_session_ended(signed_in, cloud, monkeypatch):
+    reading = asyncio.Event()
+    release = asyncio.Event()
+    original = cloud.schedules
+
+    async def stalled_schedules(device_id: str) -> list[dict]:
+        rows = await original(device_id)
+        reading.set()
+        await release.wait()
+        return rows
+
+    monkeypatch.setattr(cloud, "schedules", stalled_schedules)
+    command = asyncio.create_task(
+        signed_in.update_schedule(DEVICE.id, 1, SchedulePatch(enabled=True))
+    )
+    async with asyncio.timeout(1):
+        await reading.wait()
+    await signed_in.sign_in("me@example.invalid", PASSWORD, "CZ")
+    release.set()
+
+    with pytest.raises(LevoitError) as error:
+        await command
+    assert error.value.code == ErrorCode.SIGNED_OUT
+    assert cloud.sent == []
+    assert isinstance(signed_in.session().root, SignedIn)
 
 
 async def test_late_failure_from_an_ended_session_keeps_the_new_session(signed_in, cloud):

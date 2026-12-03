@@ -62,6 +62,17 @@ class FakeCloud(PurifierCloud):
         self.command_failure: Exception | None = None
         self.restore_failure: Exception | None = None
         self.sent: list[tuple[str, dict]] = []
+        self.schedule_rows = {
+            1: {
+                "id": 1,
+                "enabled": False,
+                "type": 0,
+                "repeat": 62,
+                "tmgEvt": {"clkSec": 3600},
+                "startAct": [{"type": "powerSwitch", "num": 0, "act": 0}],
+                "delLock": False,
+            }
+        }
         self.status_reads = 0
         self.signed_in = False
 
@@ -104,17 +115,23 @@ class FakeCloud(PurifierCloud):
         return await self._write(device_id, "delTimer", {}, {"timerRemain": 0})
 
     async def schedules(self, device_id: str) -> list[dict]:
-        return [
-            {
-                "id": 1,
-                "enabled": False,
-                "type": 0,
-                "repeat": 62,
-                "tmgEvt": {"clkSec": 3600},
-                "startAct": [{"type": "powerSwitch", "num": 0, "act": 0}],
-                "delLock": False,
-            }
-        ]
+        return list(self.schedule_rows.values())
+
+    async def create_schedule(self, device_id: str, data: dict) -> int:
+        await self._write(device_id, "addScheduleV3", data, {})
+        schedule_id = max(self.schedule_rows, default=0) + 1
+        self.schedule_rows[schedule_id] = {**data, "id": schedule_id}
+        return schedule_id
+
+    async def update_schedule(self, device_id: str, data: dict) -> int:
+        await self._write(device_id, "updScheduleV3", data, {})
+        self.schedule_rows[data["id"]] = data
+        return data["id"]
+
+    async def delete_schedule(self, device_id: str, schedule_id: int) -> int:
+        await self._write(device_id, "delScheduleV3", {"id": schedule_id}, {})
+        del self.schedule_rows[schedule_id]
+        return schedule_id
 
     async def history(self, device_id: str, start: int, end: int) -> list[tuple[int, int]]:
         return [(start, 4), (start + 900, 0), (end - 900, 9)]

@@ -453,6 +453,24 @@ class PurifierCloud:
                 LOGGER.info("Received %d VeSync schedules", total)
                 return schedules
 
+    async def create_schedule(self, device_id: str, data: dict) -> int:
+        return await self._write_schedule(device_id, "addScheduleV3", data)
+
+    async def update_schedule(self, device_id: str, data: dict) -> int:
+        return await self._write_schedule(device_id, "updScheduleV3", data)
+
+    async def delete_schedule(self, device_id: str, schedule_id: int) -> int:
+        return await self._write_schedule(device_id, "delScheduleV3", {"id": schedule_id})
+
+    async def _write_schedule(self, device_id: str, method: str, data: dict) -> int:
+        LOGGER.info("Sending purifier schedule command %s", method)
+        device = self._device(device_id)
+        result = bypass_result(await device.call_bypassv2_api(method, data))
+        schedule_id = result.get("id") if isinstance(result, dict) else None
+        if type(schedule_id) is not int or ("id" in data and schedule_id != data["id"]):
+            raise rejected("VeSync did not confirm the requested schedule ID. Refresh the list.")
+        return schedule_id
+
     # Firmware 2.0.00 rejects pyvesync's timer requests for this model (getTimer, and
     # addTimerV2 with tmgEvt), but accepts the V2 requests below.
     async def set_timer(self, device_id: str, hours: int) -> Change:

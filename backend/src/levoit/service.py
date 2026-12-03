@@ -30,6 +30,9 @@ from .models import (
     Pm25Sample,
     PurifierStatus,
     Schedule,
+    ScheduleBehavior,
+    ScheduleCreate,
+    SchedulePatch,
     Session,
     Setting,
     SignedIn,
@@ -51,6 +54,7 @@ LOGGER = logging.getLogger(__name__)
 POLL_SECONDS = 60
 RESTORE_RETRY_SECONDS = 30
 REQUEST_TIMEOUT_SECONDS = 35
+FIXED_TIME_SCHEDULE = 0
 SCHEDULE_LIST = TypeAdapter(list[Schedule])
 SLEEP_PREFERENCE_FIELDS = tuple(
     field.serialization_alias or name for name, field in SleepPreference.model_fields.items()
@@ -100,6 +104,18 @@ def sleep_preference(reading: Reading) -> SleepPreference | None:
         )
     except ValidationError:
         return None
+
+
+def schedule_actions(behavior: ScheduleBehavior) -> list[dict]:
+    actions: list[dict] = [{"type": "powerSwitch", "num": 0, "act": int(behavior.on)}]
+    if behavior.mode is not None:
+        mode: dict = {"type": "workMode", "num": 0, "act": behavior.mode.value}
+        if behavior.mode == FanMode.MANUAL:
+            mode["params"] = {"manualSpeedLevel": behavior.manual_speed}
+        actions.append(mode)
+    if behavior.display is not None:
+        actions.append({"type": "screenSwitch", "num": 0, "act": int(behavior.display)})
+    return actions
 
 
 def purifier_status(reading: Reading, accepted: AcceptedSettings) -> PurifierStatus:
@@ -161,6 +177,13 @@ class Purifier:
     watched: asyncio.Event = field(default_factory=asyncio.Event)
     poller: asyncio.Task[None] | None = None
     ended: bool = False
+
+    def require_active_session(self) -> None:
+        if self.ended:
+            raise LevoitError(
+                ErrorCode.SIGNED_OUT,
+                "The VeSync session ended before the command was sent. Try again.",
+            )
 
     def publish(self) -> None:
         for queue in self.watchers:
@@ -264,11 +287,7 @@ class PurifierService:
         purifier = self._purifier(device_id)
         async with purifier.commands:
             # A command queued behind another can outlive the session it was sent in.
-            if purifier.ended:
-                raise LevoitError(
-                    ErrorCode.SIGNED_OUT,
-                    "The VeSync session ended before the command was sent. Try again.",
-                )
+            purifier.require_active_session()
             if purifier.reading is None:
                 await self._refresh(purifier)
             reading = purifier.reading
@@ -327,6 +346,72 @@ class PurifierService:
             raise LevoitError(
                 ErrorCode.VESYNC_REJECTED, "VeSync returned a schedule in an unexpected format."
             ) from error
+
+    async def create_schedule(self, device_id: str, plan: ScheduleCreate) -> int:
+        data = {
+            "type": FIXED_TIME_SCHEDULE,
+            "enabled": plan.enabled,
+            "repeat": plan.repeat,
+            "tmgEvt": {"clkSec": plan.clock_seconds},
+            "startAct": schedule_actions(plan.behavior),
+            "delLock": False,
+        }
+        return await self._schedule_command(
+            device_id, lambda _: self.cloud.create_schedule(device_id, data)
+        )
+
+    async def update_schedule(self, device_id: str, schedule_id: int, patch: SchedulePatch) -> None:
+        async def send(purifier: Purifier) -> None:
+            schedule = await self._schedule_for_write(purifier, schedule_id)
+            if patch.enabled is not None:
+                schedule["enabled"] = patch.enabled
+            if schedule.get("type") != FIXED_TIME_SCHEDULE and any(
+                value is not None for value in (patch.clock_seconds, patch.repeat, patch.behavior)
+            ):
+                raise LevoitError(
+                    ErrorCode.SCHEDULE_UNEDITABLE, "Only fixed-time schedules can be edited."
+                )
+            if patch.clock_seconds is not None:
+                timing = schedule.get("tmgEvt")
+                if not isinstance(timing, dict):
+                    raise LevoitError(
+                        ErrorCode.VESYNC_REJECTED, "VeSync omitted the schedule time."
+                    )
+                schedule["tmgEvt"] = {**timing, "clkSec": patch.clock_seconds}
+            if patch.repeat is not None:
+                schedule["repeat"] = patch.repeat
+            if patch.behavior is not None:
+                schedule["startAct"] = schedule_actions(patch.behavior)
+            await self.cloud.update_schedule(device_id, schedule)
+
+        await self._schedule_command(device_id, send)
+
+    async def delete_schedule(self, device_id: str, schedule_id: int) -> None:
+        async def send(purifier: Purifier) -> None:
+            schedule = await self._schedule_for_write(purifier, schedule_id)
+            if schedule.get("delLock"):
+                raise LevoitError(
+                    ErrorCode.SCHEDULE_UNEDITABLE, "VeSync locks this schedule against deletion."
+                )
+            await self.cloud.delete_schedule(device_id, schedule_id)
+
+        await self._schedule_command(device_id, send)
+
+    async def _schedule_for_write(self, purifier: Purifier, schedule_id: int) -> dict:
+        schedules = await self.cloud.schedules(purifier.device.id)
+        purifier.require_active_session()
+        for schedule in schedules:
+            if schedule["id"] == schedule_id:
+                return schedule.copy()
+        raise LevoitError(ErrorCode.SCHEDULE_MISSING, "VeSync no longer lists this schedule.")
+
+    async def _schedule_command[T](
+        self, device_id: str, send: Callable[[Purifier], Awaitable[T]]
+    ) -> T:
+        purifier = self._purifier(device_id)
+        async with purifier.commands:
+            purifier.require_active_session()
+            return await self._call(send(purifier))
 
     async def watch(self, device_id: str) -> AsyncGenerator[DeviceState]:
         """Yield the purifier's state now and after every change, until sign-out."""

@@ -270,11 +270,39 @@ export interface paths {
          */
         get: operations["get_schedules"];
         put?: never;
-        post?: never;
+        /**
+         * Create Schedule
+         * @description Create a fixed-time purifier schedule.
+         */
+        post: operations["create_schedule"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{deviceId}/schedules/{scheduleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Schedule
+         * @description Delete an unlocked schedule.
+         */
+        delete: operations["delete_schedule"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Schedule
+         * @description Change a schedule while keeping the fields it already has.
+         */
+        patch: operations["update_schedule"];
         trace?: never;
     };
     "/api/devices/{deviceId}/filter-reset": {
@@ -411,7 +439,7 @@ export interface components {
             roomSizeSqft: number;
         };
         /** @enum {string} */
-        ErrorCode: "signed_out" | "sign_in_rejected" | "device_not_found" | "device_offline" | "display_follows_light_detection" | "sleep_preference_unavailable" | "timer_active" | "timer_missing" | "rate_limited" | "vesync_rejected" | "vesync_unreachable" | "vesync_timeout" | "server_error";
+        ErrorCode: "signed_out" | "sign_in_rejected" | "device_not_found" | "device_offline" | "display_follows_light_detection" | "sleep_preference_unavailable" | "timer_active" | "timer_missing" | "schedule_missing" | "schedule_uneditable" | "rate_limited" | "vesync_rejected" | "vesync_unreachable" | "vesync_timeout" | "server_error";
         /** @description Accepted settings that VeSync still reported differently after the grace period. */
         ExpiredSettings: {
             settings: components["schemas"]["Setting"][];
@@ -512,6 +540,7 @@ export interface components {
             /** @description Bit mask of repeat days. Monday is bit 1. Zero runs once. */
             repeat: number;
             name?: string | null;
+            delLock?: boolean | null;
             tmgEvt?: components["schemas"]["ScheduleTime"] | null;
             sunEvt?: components["schemas"]["ScheduleSun"] | null;
             startAct: components["schemas"]["ScheduleAction"][];
@@ -522,9 +551,35 @@ export interface components {
             type: string;
             num: number;
             act: components["schemas"]["JsonValue"];
+            params?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
         } & {
             [key: string]: unknown;
         };
+        ScheduleBehavior: {
+            on: boolean;
+            mode?: components["schemas"]["FanMode"] | null;
+            manualSpeed?: number | null;
+            display?: boolean | null;
+        };
+        ScheduleClock: number;
+        ScheduleCreate: {
+            enabled: boolean;
+            clockSeconds: components["schemas"]["ScheduleClock"];
+            repeat: components["schemas"]["ScheduleRepeat"];
+            behavior: components["schemas"]["ScheduleBehavior"];
+        };
+        ScheduleId: {
+            id: number;
+        };
+        SchedulePatch: {
+            enabled?: boolean | null;
+            clockSeconds?: components["schemas"]["ScheduleClock"] | null;
+            repeat?: components["schemas"]["ScheduleRepeat"] | null;
+            behavior?: components["schemas"]["ScheduleBehavior"] | null;
+        };
+        ScheduleRepeat: number;
         ScheduleSun: {
             isRise: boolean;
             /** @description Offset from sunrise or sunset in seconds. */
@@ -534,7 +589,7 @@ export interface components {
         };
         ScheduleTime: {
             /** @description Local time in seconds after midnight. */
-            clkSec: number;
+            clkSec: components["schemas"]["ScheduleClock"];
             startTs?: number | null;
             totalDays?: number | null;
         } & {
@@ -1958,6 +2013,290 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    create_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description VeSync CID of the purifier. */
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleId"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description VeSync CID of the purifier. */
+                deviceId: string;
+                /** @description VeSync schedule ID. */
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    update_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description VeSync CID of the purifier. */
+                deviceId: string;
+                /** @description VeSync schedule ID. */
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchedulePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

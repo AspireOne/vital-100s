@@ -22,6 +22,8 @@ class ErrorCode(StrEnum):
     SLEEP_PREFERENCE_UNAVAILABLE = "sleep_preference_unavailable"
     TIMER_ACTIVE = "timer_active"
     TIMER_MISSING = "timer_missing"
+    SCHEDULE_MISSING = "schedule_missing"
+    SCHEDULE_UNEDITABLE = "schedule_uneditable"
     RATE_LIMITED = "rate_limited"
     VESYNC_REJECTED = "vesync_rejected"
     VESYNC_UNREACHABLE = "vesync_unreachable"
@@ -38,6 +40,8 @@ HTTP_STATUS = {
     ErrorCode.SLEEP_PREFERENCE_UNAVAILABLE: HTTPStatus.CONFLICT,
     ErrorCode.TIMER_ACTIVE: HTTPStatus.CONFLICT,
     ErrorCode.TIMER_MISSING: HTTPStatus.CONFLICT,
+    ErrorCode.SCHEDULE_MISSING: HTTPStatus.NOT_FOUND,
+    ErrorCode.SCHEDULE_UNEDITABLE: HTTPStatus.CONFLICT,
     ErrorCode.RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,
     ErrorCode.VESYNC_REJECTED: HTTPStatus.BAD_GATEWAY,
     ErrorCode.VESYNC_UNREACHABLE: HTTPStatus.BAD_GATEWAY,

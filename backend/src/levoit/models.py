@@ -2,17 +2,22 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel, model_validator
 from pydantic.alias_generators import to_camel
 
 from .errors import ErrorCode
-from .vesync import FAN_SPEEDS, MAX_TIMER_HOURS, AutoProfile, FanMode
+from .vesync import FAN_SPEEDS, MAX_TIMER_HOURS, SECONDS_PER_HOUR, AutoProfile, FanMode
 
 MAX_SLEEP_PREPARATION_MINUTES = 4 * 60 - 1
 MAX_DURING_SLEEP_MINUTES = 12 * 60 - 1
 SLEEP_AUTO_SPEED = 5
+SCHEDULE_REPEAT_MASK = 0b11111110
+type ScheduleClock = Annotated[int, Field(ge=0, lt=24 * SECONDS_PER_HOUR, strict=True)]
+type ScheduleRepeat = Annotated[
+    int, Field(ge=0, le=SCHEDULE_REPEAT_MASK, multiple_of=2, strict=True)
+]
 
 
 class ApiModel(BaseModel):
@@ -211,12 +216,13 @@ class ScheduleAction(ApiModel):
     type: str
     num: int
     act: JsonValue
+    params: dict[str, JsonValue] | None = None
 
 
 class ScheduleTime(ApiModel):
     model_config = ConfigDict(extra="allow")
 
-    clk_sec: int = Field(ge=0, lt=86_400, description="Local time in seconds after midnight.")
+    clk_sec: ScheduleClock = Field(description="Local time in seconds after midnight.")
     start_ts: int | None = None
     total_days: int | None = None
 
@@ -238,9 +244,52 @@ class Schedule(ApiModel):
     type: int
     repeat: int = Field(description="Bit mask of repeat days. Monday is bit 1. Zero runs once.")
     name: str | None = None
+    del_lock: bool | None = None
     tmg_evt: ScheduleTime | None = None
     sun_evt: ScheduleSun | None = None
     start_act: list[ScheduleAction]
+
+
+class ScheduleBehavior(ApiModel):
+    on: bool
+    mode: FanMode | None = None
+    manual_speed: int | None = Field(default=None, ge=min(FAN_SPEEDS), le=max(FAN_SPEEDS))
+    display: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_options(self):
+        if not self.on and (self.mode is not None or self.display is not None):
+            raise ValueError("Standby schedules cannot set the mode or display.")
+        if (self.mode == FanMode.MANUAL) != (self.manual_speed is not None):
+            raise ValueError("Manual schedules need a fan speed. Other modes leave it unset.")
+        return self
+
+
+class ScheduleCreate(ApiModel):
+    enabled: bool
+    clock_seconds: ScheduleClock
+    repeat: ScheduleRepeat
+    behavior: ScheduleBehavior
+
+
+class SchedulePatch(ApiModel):
+    enabled: bool | None = None
+    clock_seconds: ScheduleClock | None = None
+    repeat: ScheduleRepeat | None = None
+    behavior: ScheduleBehavior | None = None
+
+    @model_validator(mode="after")
+    def validate_changes(self):
+        if all(
+            value is None
+            for value in (self.enabled, self.clock_seconds, self.repeat, self.behavior)
+        ):
+            raise ValueError("Provide at least one schedule change.")
+        return self
+
+
+class ScheduleId(ApiModel):
+    id: int
 
 
 class Pm25Sample(ApiModel):
