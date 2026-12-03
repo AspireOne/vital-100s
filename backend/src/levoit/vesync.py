@@ -11,6 +11,11 @@ from pathlib import Path
 from pyvesync import VeSync
 from pyvesync.const import ConnectionStatus
 from pyvesync.devices.vesyncpurifier import VeSyncAirBaseV2
+from pyvesync.models.vesync_models import (
+    FirmwareUpdateInfoModel,
+    RequestFirmwareModel,
+    ResponseFirmwareModel,
+)
 from pyvesync.utils.errors import VeSyncLoginError
 from pyvesync.utils.helpers import Helpers
 
@@ -27,6 +32,7 @@ HISTORY_SAMPLE_SECONDS = 15 * 60
 HISTORY_REQUEST_SECONDS = 7 * 24 * SECONDS_PER_HOUR
 HISTORY_METHOD = "getHistoricalAirQualityData"
 HISTORY_ENDPOINT = f"/cloud/v2/deviceManaged/{HISTORY_METHOD}"
+FIRMWARE_ENDPOINT = "/cloud/v2/deviceManaged/getFirmwareUpdateInfoList"
 DEVICE_OFFLINE_CODE = -11300030
 # Also returned for setDisplay while light detection controls the panel.
 NOT_SUPPORTED_CODE = "11017000"
@@ -503,9 +509,36 @@ class PurifierCloud:
     async def reset_filter(self, device_id: str) -> Change:
         return await self._write(device_id, "resetFilter", {}, {"filterLifePercent": 100})
 
-    async def firmware(self, device_id: str) -> tuple[str | None, str | None]:
-        """Return the installed and latest firmware versions."""
+    async def firmware(self, device_id: str) -> tuple[str | None, list[FirmwareUpdateInfoModel]]:
+        """Check every firmware component on this purifier, even before a status read."""
         device = self._device(device_id)
-        if not await self._client().check_firmware():
-            raise rejected("VeSync did not return firmware information.")
-        return device.current_firm_version, device.latest_firm_version
+        client = self._client()
+        LOGGER.info("Checking VeSync firmware versions")
+        response, _ = await client.async_call_api(
+            FIRMWARE_ENDPOINT,
+            "POST",
+            RequestFirmwareModel(
+                accountID=client.account_id,
+                timeZone=client.time_zone,
+                token=client.token,
+                userCountryCode=client.country_code,
+                cidList=[device.cid],
+            ),
+        )
+        if not isinstance(response, dict) or type(response.get("code")) not in (int, str):
+            raise rejected("VeSync returned no usable firmware information.")
+        if str(response["code"]) != "0":
+            raise RejectedRequest(str(response["code"]))
+        try:
+            info = ResponseFirmwareModel.from_dict(response)
+        except (ValueError, LookupError, TypeError) as error:
+            raise rejected("VeSync returned incomplete firmware information.") from error
+        for item in info.result.cidFwInfoList:
+            if item.deviceCid == device.cid:
+                if item.code != 0:
+                    raise RejectedRequest(str(item.code))
+                LOGGER.info(
+                    "Received versions for %d firmware components", len(item.firmUpdateInfos)
+                )
+                return device.current_firm_version, item.firmUpdateInfos
+        raise rejected("VeSync did not return firmware information for this purifier.")

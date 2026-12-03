@@ -306,9 +306,18 @@ class AirQualityHistory(ApiModel):
     samples: list[Pm25Sample]
 
 
+class FirmwareComponent(ApiModel):
+    plugin_name: str
+    current_version: str
+    latest_version: str
+    is_main_fw: bool
+    release_notes: str
+
+
 class Firmware(ApiModel):
     current: str | None
     latest: str | None
+    components: list[FirmwareComponent]
 
 
 class Health(ApiModel):

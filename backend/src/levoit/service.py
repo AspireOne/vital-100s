@@ -26,6 +26,7 @@ from .models import (
     DeviceState,
     ExpiredSettings,
     Firmware,
+    FirmwareComponent,
     PendingSetting,
     Pm25Sample,
     PurifierStatus,
@@ -331,8 +332,22 @@ class PurifierService:
 
     async def firmware(self, device_id: str) -> Firmware:
         self._purifier(device_id)
-        current, latest = await self._call(self.cloud.firmware(device_id))
-        return Firmware(current=current, latest=latest)
+        installed, updates = await self._call(self.cloud.firmware(device_id))
+        main = next((update for update in updates if update.isMainFw), None)
+        return Firmware(
+            current=(main.currentVersion if main else installed) or None,
+            latest=(main.latestVersion or None) if main else None,
+            components=[
+                FirmwareComponent(
+                    plugin_name=update.pluginName,
+                    current_version=update.currentVersion,
+                    latest_version=update.latestVersion,
+                    is_main_fw=update.isMainFw,
+                    release_notes=update.releaseNotes,
+                )
+                for update in updates
+            ],
+        )
 
     async def schedules(self, device_id: str) -> list[Schedule]:
         self._purifier(device_id)

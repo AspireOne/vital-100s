@@ -4,12 +4,11 @@ What the backend exposes, what VeSync's cloud is known to offer for the Vital 10
 what is still missing.
 
 > [!NOTE]
-> This list is incomplete. It comes from pyvesync, from requests probed against a
-> `LAP-V102S-WEU` on firmware 2.0.00 and VeSync's EU service (November–December 2026),
-> the purifier's status response, and the official Android app (VeSync 6.0.20, build
-> 800). The app review and live verification are still in progress.
-> Probe read requests first: a write request with a guessed name or payload can change
-> the purifier's settings.
+> This reference covers the EU Vital 100S (`LAP-V102S-WEU`). It draws on pyvesync,
+> the official Android app (VeSync 6.0.20, build 800), and live requests to VeSync EU
+> with firmware 2.0.00. The [coverage limits](#coverage-limits) list options whose
+> availability is unclear. Probe reads first. A guessed write can change the purifier's
+> settings.
 
 ## Backend endpoints
 
@@ -42,7 +41,7 @@ request and response schemas.
 | `DELETE {device}/schedules/{scheduleId}` | Delete an unlocked schedule | `getSchedulesV3`, `delScheduleV3` |
 | `POST {device}/filter-reset` | Set filter life to 100% | `resetFilter` |
 | `GET {device}/history` | 15-minute PM2.5 readings, up to 4 weeks | `getHistoricalAirQualityData` |
-| `GET {device}/firmware` | Installed and latest firmware versions | Firmware list |
+| `GET {device}/firmware` | Installed and offered versions and release notes for each component | `getFirmwareUpdateInfoList` |
 
 ## Known VeSync requests
 
@@ -52,12 +51,22 @@ request and response schemas.
 | --- | --- | --- |
 | `/globalPlatform/api/accountAuth/v1/authByPWDOrOTM` and `/user/api/accountManage/v1/loginByAuthorizeCode4Vesync` | Sign-in (through pyvesync) | Works |
 | `/cloud/v1/deviceManaged/devices` | Device list (through pyvesync) | Works |
-| `/cloud/v2/deviceManaged/getFirmwareUpdateInfoList` | Firmware versions (through pyvesync) | Works. The dashboard limits firmware to version checks. |
+| `/cloud/v2/deviceManaged/getFirmwareUpdateInfoList` | Firmware versions and release notes | Verified. [Firmware checks](#firmware-checks). |
 | `/cloud/v1/deviceManaged/deviceInfo` | Device details, including firmware component versions | Verified. [Sleep settings](#sleep-settings). |
 | `/cloud/v3/deviceManaged/configurationsV3` | Read air-quality alerts and cleaning reminders | Verified. [Notifications](#notifications). |
 | `/cloud/v1/deviceManaged/updateDevice` | Write notification settings through `extProperties` | Found in the app. [Notifications](#notifications). |
 | `/cloud/v2/deviceManaged/getHistoricalAirQualityData` | 15-minute PM2.5 readings | Works; used |
 | `/cloud/v2/deviceManaged/getAirPurifierDailyData` | Daily PM2.5 and purifier runtime | Verified. [Deliberately skipped](#daily-air-quality-and-runtime). |
+
+#### Firmware checks
+
+`POST /cloud/v2/deviceManaged/getFirmwareUpdateInfoList` takes the account request
+fields and a `cidList`. The backend requests one purifier, with no preceding status
+read. `result.cidFwInfoList` contains one entry per device. Each `firmUpdateInfos`
+entry includes `pluginName`, `currentVersion`, `latestVersion`, `isMainFw` and
+`releaseNotes`. The tested purifier reports `mainFw` and `mcuFw`. The top-level
+`current` and `latest` in the dashboard API refer to the main component. Firmware
+installation stays in the official app.
 
 #### Daily air quality and runtime
 
@@ -212,10 +221,10 @@ and `fanRotateAngle`. Firmware 2.0.00 reports none of them.
 - **Firmware revisions differ** in which status fields they report. Fields the backend
   does not recognize appear only in `raw`.
 
-## Missing
+## Coverage limits
 
-| Capability | Known so far | Needed |
-| --- | --- | --- |
-| Advanced schedule types | The shared editor models sunrise, sunset, away, awake and sleep schedules. | Confirm which the EU Vital 100S presents in its editor. |
-| Device setup and management | Wi-Fi pairing, renaming, sharing and removal happen in the app. | Not planned. |
-| Other app features | Not inventoried. | Decompiling the app. |
+| Capability | Coverage |
+| --- | --- |
+| Advanced schedule types | The APK's shared editor models sunrise, sunset, away, awake and sleep schedules. The model-specific UI options were not established from the APK. The dashboard edits fixed-time schedules and can read, toggle and delete other entries when VeSync allows it. |
+| Timer options | The APK's shared timer editor has finer time intervals and configurable expiry actions. Their availability on this model is unverified. The dashboard uses the verified 1–24 hour off timer. |
+| Device setup and management | Wi-Fi pairing, renaming, sharing and removal stay in the official app. |

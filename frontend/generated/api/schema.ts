@@ -454,6 +454,14 @@ export interface components {
         Firmware: {
             current: string | null;
             latest: string | null;
+            components: components["schemas"]["FirmwareComponent"][];
+        };
+        FirmwareComponent: {
+            pluginName: string;
+            currentVersion: string;
+            latestVersion: string;
+            isMainFw: boolean;
+            releaseNotes: string;
         };
         /** @description A profile that does not use the room size. */
         FixedAutoPreference: {

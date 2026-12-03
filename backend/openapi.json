@@ -2639,13 +2639,48 @@
                 "type": "null"
               }
             ]
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/FirmwareComponent"
+            },
+            "type": "array"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "current",
-          "latest"
+          "latest",
+          "components"
+        ]
+      },
+      "FirmwareComponent": {
+        "properties": {
+          "pluginName": {
+            "type": "string"
+          },
+          "currentVersion": {
+            "type": "string"
+          },
+          "latestVersion": {
+            "type": "string"
+          },
+          "isMainFw": {
+            "type": "boolean"
+          },
+          "releaseNotes": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pluginName",
+          "currentVersion",
+          "latestVersion",
+          "isMainFw",
+          "releaseNotes"
         ]
       },
       "FixedAutoPreference": {

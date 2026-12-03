@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pyvesync.models.vesync_models import FirmwareUpdateInfoModel
+
 from levoit.errors import ErrorCode, LevoitError
 from levoit.vesync import Change, Device, PurifierCloud, Reading
 
@@ -136,5 +138,8 @@ class FakeCloud(PurifierCloud):
     async def history(self, device_id: str, start: int, end: int) -> list[tuple[int, int]]:
         return [(start, 4), (start + 900, 0), (end - 900, 9)]
 
-    async def firmware(self, device_id: str) -> tuple[str | None, str | None]:
-        return "1.0.0", "1.0.1"
+    async def firmware(self, device_id: str) -> tuple[str | None, list[FirmwareUpdateInfoModel]]:
+        return "1.0.0", [
+            FirmwareUpdateInfoModel("2.0.0", "2.0.0", "Controller notes", "mcuFw", False),
+            FirmwareUpdateInfoModel("1.0.0", "1.0.1", "Main firmware notes", "mainFw", True),
+        ]

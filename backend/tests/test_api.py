@@ -150,6 +150,22 @@ def test_firmware(signed_in):
     assert signed_in.get(f"{DEVICE_URL}/firmware").json() == {
         "current": "1.0.0",
         "latest": "1.0.1",
+        "components": [
+            {
+                "pluginName": "mcuFw",
+                "currentVersion": "2.0.0",
+                "latestVersion": "2.0.0",
+                "releaseNotes": "Controller notes",
+                "isMainFw": False,
+            },
+            {
+                "pluginName": "mainFw",
+                "currentVersion": "1.0.0",
+                "latestVersion": "1.0.1",
+                "releaseNotes": "Main firmware notes",
+                "isMainFw": True,
+            },
+        ],
     }
 
 

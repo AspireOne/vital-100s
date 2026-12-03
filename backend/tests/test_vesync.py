@@ -172,6 +172,47 @@ def sent(transport: AsyncMock) -> list[tuple[str, dict]]:
     return [(payload["method"], payload["data"]) for payload in payloads]
 
 
+async def test_firmware_check_does_not_depend_on_a_previous_status_read(cloud, transport):
+    transport.return_value = (
+        {
+            "traceId": "test-trace",
+            "code": 0,
+            "msg": None,
+            "result": {
+                "cidFwInfoList": [
+                    {
+                        "deviceCid": "purifier",
+                        "deviceName": "Test purifier",
+                        "code": 0,
+                        "msg": None,
+                        "firmUpdateInfos": [
+                            {
+                                "pluginName": "mcuFw",
+                                "currentVersion": "1.0.0",
+                                "latestVersion": "1.0.1",
+                                "isMainFw": False,
+                                "releaseNotes": "Changelog",
+                            },
+                        ],
+                    }
+                ]
+            },
+        },
+        200,
+    )
+
+    _, components = await cloud.firmware("purifier")
+
+    assert [component.pluginName for component in components] == ["mcuFw"]
+    assert components[0].releaseNotes == "Changelog"
+    path, method, body = transport.await_args.args
+    assert (path, method, body.to_dict()["cidList"]) == (
+        "/cloud/v2/deviceManaged/getFirmwareUpdateInfoList",
+        "POST",
+        ["purifier"],
+    )
+
+
 async def test_sleep_preference_sends_the_full_object_without_a_wrapper(cloud, transport):
     transport.return_value = (reply(), 200)
     data = sleep_fields()

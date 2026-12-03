@@ -33,22 +33,72 @@ export function FirmwareCard({ deviceId }: { deviceId: string }) {
         <ErrorDetails error={firmware.error} />
       ) : (
         <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-base-content/70">Installed</dt>
-            <dd className="font-mono">{firmware.data.current ?? "not reported"}</dd>
-            <dt className="text-base-content/70">Latest offered</dt>
-            <dd className="font-mono">{firmware.data.latest ?? "not reported"}</dd>
-          </dl>
+          {firmware.data.components.length === 0 ? (
+            <Versions current={firmware.data.current} latest={firmware.data.latest} />
+          ) : (
+            <ul className="divide-y divide-base-300">
+              {firmware.data.components.map((component) => (
+                <li key={component.pluginName} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                  <h3 className="text-sm font-semibold">
+                    {component.isMainFw
+                      ? "Main firmware"
+                      : component.pluginName === "mcuFw"
+                        ? "Controller firmware"
+                        : component.pluginName}{" "}
+                    <code className="text-xs font-normal text-base-content/60">
+                      {component.pluginName}
+                    </code>
+                  </h3>
+                  <Versions current={component.currentVersion} latest={component.latestVersion} />
+                  {component.releaseNotes && (
+                    <details className="text-sm">
+                      <summary className="cursor-pointer text-base-content/70">
+                        Release notes
+                      </summary>
+                      <p className="mt-1 break-words whitespace-pre-wrap">
+                        {component.releaseNotes}
+                      </p>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="text-sm text-base-content/70">
-            {firmware.data.latest == null || firmware.data.current == null
-              ? "VeSync did not report both versions, so whether an update exists is unknown."
-              : firmware.data.latest === firmware.data.current
-                ? "The purifier runs the latest version VeSync offers."
-                : "VeSync offers a newer version. Install it from the VeSync app."}{" "}
-            Checked at {timeFormat.format(firmware.dataUpdatedAt)}.
+            {updateStatus(firmware.data.components)} Checked at{" "}
+            {timeFormat.format(firmware.dataUpdatedAt)}.
           </p>
         </>
       )}
     </Section>
   );
+}
+
+function Versions({ current, latest }: { current: string | null; latest: string | null }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+      <dt className="text-base-content/70">Installed</dt>
+      <dd className="font-mono">{current || "not reported"}</dd>
+      <dt className="text-base-content/70">Latest offered</dt>
+      <dd className="font-mono">{latest || "not reported"}</dd>
+    </dl>
+  );
+}
+
+function updateStatus(components: { currentVersion: string; latestVersion: string }[]) {
+  if (
+    components.some(
+      ({ currentVersion, latestVersion }) =>
+        currentVersion && latestVersion && currentVersion !== latestVersion,
+    )
+  ) {
+    return "VeSync offers an update in the official app.";
+  }
+  if (
+    components.length === 0 ||
+    components.some(({ currentVersion, latestVersion }) => !currentVersion || !latestVersion)
+  ) {
+    return "VeSync returned incomplete version information.";
+  }
+  return "The purifier runs the latest versions VeSync offers.";
 }
