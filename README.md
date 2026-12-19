@@ -3,6 +3,8 @@
 A self-hosted dashboard for a Levoit Vital 100S purifier (`LAP-V102S`) on a VeSync
 account. It controls the purifier and shows PM2.5 in µg/m³, including cloud history.
 
+![The Purifier page: PM2.5 reading, fan, panel, timer, schedule and sleep controls](docs/images/dashboard.png)
+
 No verified local (LAN) control exists for the stock purifier, so the server talks to
 VeSync's cloud, as the official app does.
 
