@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build: install the locked dependencies and the app into a virtual environment.
-FROM python:3.14-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
 # Runtime: the same Python image, without uv or the sources.
-FROM python:3.14-slim
+FROM python:3.15-slim
 # The data volume is owned by this user, so the UID and GID must stay 10001.
 ARG APP_UID=10001
 RUN groupadd --gid "$APP_UID" levoit \

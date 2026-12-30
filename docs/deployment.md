@@ -15,7 +15,7 @@ through the frontend's `/api` proxy, which also carries the live status stream.
 
 | Image | Base | Runs as | Notes |
 | --- | --- | --- | --- |
-| [`backend/Dockerfile`](../backend/Dockerfile) | `python:3.14-slim` | `10001:10001` | Dependencies come from `uv.lock`. |
+| [`backend/Dockerfile`](../backend/Dockerfile) | `python:3.15-slim` | `10001:10001` | Dependencies come from `uv.lock`. |
 | [`frontend/Dockerfile`](../frontend/Dockerfile) | `caddy:2-alpine` | `10001:10001` | Serves the built app; [`Caddyfile`](../frontend/Caddyfile) holds the routing. |
 
 Each image has a Docker health check: the backend calls `/api/health`, the frontend
